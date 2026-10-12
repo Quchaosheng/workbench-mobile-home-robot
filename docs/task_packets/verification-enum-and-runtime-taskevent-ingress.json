@@ -1,0 +1,90 @@
+{
+  "issue": "verification-enum-and-runtime-taskevent-ingress",
+  "human_owner": "Quchaosheng",
+  "objective": "Make every verification event that the scripted evaluation path writes carry only contract-defined ReasonCode and RecoveryHint members, and add the one-way adapter that binds a captured ROS 2 runtime TaskEvent to a Workbench action_result as execution evidence rather than a completion claim.",
+  "decision_supported": "Whether the committed dashboard fixtures and every generated scenario run can be parsed by a consumer that trusts interfaces/json_schema/verification_result.schema.json, and whether a runtime task can share one correlation identity with a Workbench run instead of being matched by timestamp.",
+  "allowed_paths": [
+    "tools/scripts/run_evaluation.py",
+    "apps/dashboard/data/**",
+    "tests/unit/test_evaluation_tools.py",
+    "integrations/ros2_runtime/**",
+    "tests/integration/test_ros2_runtime_task_events.py",
+    "docs/task_packets/verification-enum-and-runtime-taskevent-ingress.json"
+  ],
+  "read_only_paths": [
+    "AGENTS.md",
+    "compose.yaml",
+    "libs/contracts/**",
+    "interfaces/**",
+    "services/world_model/**",
+    "services/agent_runtime/**",
+    "libs/kernel/**",
+    "tools/scripts/validate_contracts.py",
+    "docs/architecture/semantic-action-correlation-ledger.md"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "hardware/**",
+    "bsp/**",
+    "deploy/**",
+    "docker/**",
+    "kernel/**"
+  ],
+  "input_refs": [
+    "interfaces/json_schema/verification_result.schema.json",
+    "libs/contracts/workbench_contracts/models.py",
+    "tools/scripts/run_evaluation.py",
+    "apps/dashboard/data/run-recovery.jsonl",
+    "apps/dashboard/data/run-uncertain.jsonl",
+    "apps/dashboard/data/run-parcel.jsonl",
+    "apps/dashboard/app.js"
+  ],
+  "outputs": [
+    "tools/scripts/run_evaluation.py",
+    "apps/dashboard/data/run-recovery.jsonl",
+    "apps/dashboard/data/run-uncertain.jsonl",
+    "apps/dashboard/data/run-parcel.jsonl",
+    "tests/unit/test_evaluation_tools.py",
+    "integrations/ros2_runtime/task_events.py",
+    "integrations/ros2_runtime/__init__.py",
+    "integrations/ros2_runtime/README.md",
+    "tests/integration/test_ros2_runtime_task_events.py"
+  ],
+  "acceptance": [
+    "Every verification event that validate_event_log accepts carries a reason_code that is a ReasonCode member and a recovery_hint that is a RecoveryHint member, and the two enums are imported from workbench_contracts rather than restated as a second constant table",
+    "The validator refuses an invented reason_code or recovery_hint and names the field and the offending value, instead of accepting it because the status field happened to be valid",
+    "A run of every scripted fault family that emits a refuted or insufficient_evidence verification writes only contract-legal reason and recovery values, including the moving_target, grasp_failure and actuator_timeout families that previously wrote target_changed, attempt_failed and replan",
+    "The committed dashboard fixtures carry the same legal members as generated runs, so the read model and app.js render a reason the published schema defines",
+    "A captured ROS 2 runtime TaskEvent binds to a Workbench run and action_result derived from the runtime's own request_id, workflow_id and goal_id, and re-delivery of the same line replays instead of writing a second result",
+    "A TaskEvent never produces a verification result and never claims a physical action: a non-success terminal outcome maps to a non-confirmed device_state, and a record missing a correlation field or carrying an unreadable stamp is refused rather than written"
+  ],
+  "commands": [
+    "python3 tools/scripts/check_task_packet.py --all",
+    "python3 -m pytest tests/unit/test_evaluation_tools.py tests/integration/test_ros2_runtime_task_events.py -v",
+    "python3 tools/scripts/validate_contracts.py",
+    "python3 tools/scripts/sim_cli.py run moving-target-001 --runner scripted --output-dir runs/enum-check",
+    "python3 -m ruff check .",
+    "python3 -m ruff format --check ."
+  ],
+  "evidence": [
+    "tests/unit/test_evaluation_tools.py drives a legal log to acceptance and an invented reason_code and recovery_hint each to a named refusal",
+    "tests/integration/test_ros2_runtime_task_events.py drives a completed event, three non-success terminal outcomes, ten unusable records, a replayed retry and a capture whose failing line is reported",
+    "the generated events.jsonl for a moving_target run records only contract-legal reason and recovery members",
+    "task packet changed-path validation output and the ruff and contract gate output"
+  ],
+  "stop_conditions": [
+    "stop and report rather than widen an enum: a value with no honest member means the producer is modelling something the contract does not, which is an interface decision and not this change",
+    "stop if the fix would need to edit interfaces/, libs/contracts/, services/ or any hardware path",
+    "stop if a fixture can only be made legal by deleting the verification event it carries",
+    "stop if the runtime adapter would have to subscribe to DDS to be useful, because ROS 2 is not a Workbench dependency"
+  ],
+  "max_iterations": 3,
+  "risks_and_fallbacks": [
+    "A generated run could still write an illegal member through a path validate_event_log does not reach; fallback is that the contract enums are the single source and a new value is refused at the validator rather than rendered",
+    "An existing consumer could depend on the retired literals target_changed, attempt_failed or replan; fallback is that no tracked code, test or gate reads them and each is replaced by the member that carries the same meaning",
+    "A runtime capture could be older than the correlation contract; fallback is that a missing request_id, workflow_id or goal_id is refused so an unbound event is never written by guesswork",
+    "A TaskEvent could be read as proof that the robot moved; fallback is that the adapter writes action_result only, maps a non-success outcome to a non-confirmed device_state, and leaves the completion decision to the World Model verifier",
+    "rollback is a revert of these commits; the changes are additive or a literal substitution and no schema, store, seed or runtime path changes"
+  ]
+}
