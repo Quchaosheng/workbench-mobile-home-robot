@@ -145,15 +145,48 @@ hardware_interface::CallbackReturn CanSystemInterface::on_init(
   for (const auto & joint : info_.joints) {
     double minimum = 0.0;
     double maximum = 0.0;
+    bool limits_seen = false;
     for (const auto & command_interface : joint.command_interfaces) {
-      for (const auto & limit : command_interface.min) {
-        minimum = std::stod(limit);
-        break;
+      if (command_interface.name != hardware_interface::HW_IF_POSITION) {
+        continue;
       }
-      for (const auto & limit : command_interface.max) {
-        maximum = std::stod(limit);
-        break;
+      // `min` and `max` are the description's strings, not numbers. An empty or
+      // unreadable limit is refused here rather than defaulted: a joint this
+      // interface cannot bound is a joint whose out-of-range command would be
+      // accepted, and accepting it is how a limit that exists stops mattering.
+      if (command_interface.min.empty() || command_interface.max.empty()) {
+        RCLCPP_ERROR(
+          logger(),
+          "joint %s declares no position limits. A limit this interface cannot read is "
+          "not a default: an unbounded joint accepts a command the description forbids.",
+          joint.name.c_str());
+        return hardware_interface::CallbackReturn::ERROR;
       }
+      try {
+        minimum = std::stod(command_interface.min);
+        maximum = std::stod(command_interface.max);
+      } catch (const std::exception & error) {
+        RCLCPP_ERROR(
+          logger(), "joint %s has an unreadable position limit (%s / %s): %s",
+          joint.name.c_str(), command_interface.min.c_str(),
+          command_interface.max.c_str(), error.what());
+        return hardware_interface::CallbackReturn::ERROR;
+      }
+      limits_seen = true;
+    }
+    if (!limits_seen) {
+      RCLCPP_ERROR(
+        logger(),
+        "joint %s has no position command interface. This interface drives positions, "
+        "so a joint with no position command is not a joint it can drive.",
+        joint.name.c_str());
+      return hardware_interface::CallbackReturn::ERROR;
+    }
+    if (minimum > maximum) {
+      RCLCPP_ERROR(
+        logger(), "joint %s declares min %.6f above max %.6f", joint.name.c_str(), minimum,
+        maximum);
+      return hardware_interface::CallbackReturn::ERROR;
     }
     joint_limits_.push_back({joint.name, minimum, maximum});
   }
@@ -195,7 +228,7 @@ bool CanSystemInterface::load_arbitration_table()
     return false;
   }
 
-  ArbIdTable table;
+  ArbitrationTable table;
   std::string line;
   int line_number = 0;
   while (std::getline(stream, line)) {
