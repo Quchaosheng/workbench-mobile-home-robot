@@ -1,0 +1,61 @@
+{
+  "issue": 620,
+  "human_owner": "Quchaosheng",
+  "objective": "Take the dependabot python-dependencies group bump: pyproject, the container constraints and the MuJoCo requirements move to their new pins, and the hash-pinned development lock is regenerated so its pins and requirements hash agree with the bumped declarations again.",
+  "decision_supported": "Do the bumped ranges need a new lock, or can the old one stand? The lock is a hash-pinned record of the declared requirements, so a changed requirement hash makes it stale by construction; lock-python-verify refuses it until it is regenerated.",
+  "allowed_paths": [
+    "pyproject.toml",
+    "requirements-mujoco.txt",
+    "docker/python-constraints.txt",
+    "docker/requirements-dev.lock",
+    "docs/task_packets/dependabot-python-f839466dd9.json"
+  ],
+  "read_only_paths": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "Makefile",
+    "tools/scripts/lock_python_dependencies.py"
+  ],
+  "forbidden": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/**",
+    "robot/control/**",
+    "firmware/**",
+    "kernel/wbcan/**",
+    "hardware/**"
+  ],
+  "input_refs": [
+    "pyproject.toml",
+    "docker/python-constraints.txt",
+    "requirements-mujoco.txt",
+    "tools/scripts/lock_python_dependencies.py"
+  ],
+  "outputs": [
+    "docker/requirements-dev.lock"
+  ],
+  "acceptance": [
+    "lock-python-verify reports that the lock matches the declared requirements.",
+    "Every moved lock pin satisfies the range pyproject declares and matches the version docker/python-constraints.txt pins.",
+    "The lock header records the requirements hash it was generated from.",
+    "The MuJoCo capability environment stays outside the root lock, as designed."
+  ],
+  "commands": [
+    "python3 tools/scripts/lock_python_dependencies.py verify",
+    "python3 -m pytest tests/unit/test_dependency_lock.py -q",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/dependabot-python-f839466dd9.json"
+  ],
+  "evidence": [
+    "lock-python-verify output naming the same declared requirements and pinned distribution count",
+    "The diff showing that only the four distributions the bump touches move in the lock"
+  ],
+  "stop_conditions": [
+    "Regenerating the lock would drop a distribution the constraints require or move a pin outside its declared range."
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "A wrong wheel hash would only surface when the image installs the lock with --require-hashes; the CI foundation job does exactly that.",
+    "The lock was updated for the four moved distributions only, not re-resolved wholesale, so unrelated pins cannot drift in this PR.",
+    "Fallback: revert the lock and keep the previous pins."
+  ]
+}
