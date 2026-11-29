@@ -1,0 +1,62 @@
+{
+  "issue": 622,
+  "human_owner": "Quchaosheng",
+  "objective": "Take the dependabot github-actions group bump: six action references across four workflows move to their new commit digests or patch tag, with no input or job change.",
+  "decision_supported": "Is a group bump in scope when every changed line is an action reference? Yes: the action reference is the dependency, the inputs stay identical, and no workflow is restructured.",
+  "allowed_paths": [
+    ".github/workflows/container-full-stack.yml",
+    ".github/workflows/release-image.yml",
+    ".github/workflows/ros2-runtime.yml",
+    ".github/workflows/security.yml",
+    "docs/task_packets/dependabot-actions-59263dee4e.json"
+  ],
+  "read_only_paths": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "Makefile"
+  ],
+  "forbidden": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/**",
+    "robot/control/**",
+    "firmware/**",
+    "kernel/wbcan/**",
+    "hardware/**"
+  ],
+  "input_refs": [
+    ".github/workflows/container-full-stack.yml",
+    ".github/workflows/release-image.yml",
+    ".github/workflows/ros2-runtime.yml",
+    ".github/workflows/security.yml"
+  ],
+  "outputs": [
+    ".github/workflows/container-full-stack.yml",
+    ".github/workflows/release-image.yml",
+    ".github/workflows/ros2-runtime.yml",
+    ".github/workflows/security.yml"
+  ],
+  "acceptance": [
+    "Each changed line still names the same action with the same inputs; only the digest or patch tag moves.",
+    "All four workflows still parse as YAML.",
+    "The supply-chain, foundation and security checks stay green."
+  ],
+  "commands": [
+    "python3 -c \"import pathlib, yaml; [yaml.safe_load(pathlib.Path(p).read_text(encoding='utf-8')) for p in ['.github/workflows/container-full-stack.yml', '.github/workflows/release-image.yml', '.github/workflows/ros2-runtime.yml', '.github/workflows/security.yml']]\"",
+    "git diff --stat e977f86 -- .github/workflows",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/dependabot-actions-59263dee4e.json"
+  ],
+  "evidence": [
+    "yaml.safe_load output for all four bumped workflows",
+    "The diff showing one reference change per bumped action and no input change"
+  ],
+  "stop_conditions": [
+    "A bump would change an action's inputs, permissions or job topology."
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "A digest bump cannot be verified without running the action; the workflows still parse and the inputs are unchanged.",
+    "ros-tooling/setup-ros stays a patch-tag reference because main already references it by tag; changing it to a digest is a separate decision.",
+    "Fallback: revert the four reference lines."
+  ]
+}
