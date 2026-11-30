@@ -36,6 +36,7 @@ jobs:
     env:
       COLCON_PATH_PATTERNS: |
         robot/control/**
+        robot/mobile_base/hardware/**
         docker/**
         compose.yaml
         Dockerfile
