@@ -39,6 +39,25 @@ HAVE_COMPILER = shutil.which("g++") is not None or shutil.which("clang++") is no
 HAVE_GTEST = Path("/usr/include/gtest/gtest.h").is_file()
 
 
+def _temp_directory_can_execute(tmp_path: Path) -> bool:
+    """Whether a binary written into this directory can actually be executed.
+
+    The container's writable ``/tmp`` is a tmpfs mounted ``noexec``, so a binary
+    compiled there cannot run. Probing it here turns that into an explicit skip
+    that names where the same tests *do* run, instead of a ``PermissionError``
+    that reads as a broken codec.
+    """
+
+    probe = tmp_path / "exec-probe.sh"
+    probe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    probe.chmod(0o755)
+    try:
+        subprocess.run([str(probe)], check=False, capture_output=True, timeout=30)
+    except OSError:
+        return False
+    return True
+
+
 class TestThePackageIsComplete:
     @pytest.mark.parametrize(
         "relative",
@@ -90,6 +109,13 @@ class TestTheCodecRefusalsAreRealCpp:
     @pytest.mark.skipif(not HAVE_COMPILER, reason="no C++ compiler here")
     @pytest.mark.skipif(not HAVE_GTEST, reason="gtest is not installed here")
     def test_the_cpp_codec_tests_pass(self, tmp_path: Path) -> None:
+        if not _temp_directory_can_execute(tmp_path):
+            pytest.skip(
+                "this filesystem cannot execute a freshly built binary (the container's "
+                "writable tmpfs is mounted noexec), so the compiled test cannot run from "
+                "here. `make container-colcon-test` runs the same gtest cases inside the "
+                "image, where the build volume is executable."
+            )
         compiler = shutil.which("g++") or shutil.which("clang++")
         binary = tmp_path / "test_codec"
         build = subprocess.run(
@@ -200,3 +226,16 @@ class TestTheControllersAreNotRewritten:
         assert "workbench_mobile_base_hardware" in makefile
         assert "COLCON_PACKAGES" in makefile
         assert "robot/mobile_base/hardware" in makefile
+
+    def test_ci_selects_the_package_when_only_its_own_paths_change(self) -> None:
+        """A package the colcon workflow never selects is a package CI never builds.
+
+        `container-colcon-build` builds both packages, but only runs when the
+        applicability job selects the change. Without this pattern a change that
+        touches only the SocketCAN package builds nothing, so the plugin and the
+        codec gtest silently stop being verified.
+        """
+
+        workflow = (ROOT / ".github" / "workflows" / "colcon-motion.yml").read_text(encoding="utf-8")
+        patterns = workflow.split("COLCON_PATH_PATTERNS: |", 1)[1].split("\n\n", 1)[0]
+        assert "robot/mobile_base/hardware/**" in patterns

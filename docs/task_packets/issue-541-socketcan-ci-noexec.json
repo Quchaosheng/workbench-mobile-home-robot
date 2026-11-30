@@ -1,0 +1,61 @@
+{
+  "issue": 541,
+  "human_owner": "Quchaosheng",
+  "objective": "Keep the SocketCAN package verified after #616 merged: the codec test must not execute a compiled binary from a noexec filesystem, and the colcon workflow must select the package when only the package's own paths change.",
+  "decision_supported": "Should the codec test run a compiled binary from pytest's temp directory inside the container? No: the container's writable /tmp is a noexec tmpfs, so the binary cannot execute there; the same gtest cases run from the executable build volume under `make container-colcon-test`, which is the authority in the image.",
+  "allowed_paths": [
+    "tests/unit/test_can_system_interface.py",
+    ".github/workflows/colcon-motion.yml",
+    "docs/task_packets/issue-541-socketcan-ci-noexec.json"
+  ],
+  "read_only_paths": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "Makefile",
+    "compose.yaml"
+  ],
+  "forbidden": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/**",
+    "robot/control/**",
+    "firmware/**",
+    "kernel/wbcan/**",
+    "hardware/**"
+  ],
+  "input_refs": [
+    "tests/unit/test_can_system_interface.py",
+    ".github/workflows/colcon-motion.yml",
+    "compose.yaml"
+  ],
+  "outputs": [
+    "tests/unit/test_can_system_interface.py",
+    ".github/workflows/colcon-motion.yml"
+  ],
+  "acceptance": [
+    "The codec test skips with a reason that names `make container-colcon-test` when the temp filesystem is mounted noexec, instead of failing with a PermissionError.",
+    "Where the temp filesystem is executable, the codec test still compiles and runs the 13 gtest cases as before.",
+    "A change that touches only `robot/mobile_base/hardware/**` selects the colcon build and test job.",
+    "A test fails if the package path is dropped from COLCON_PATH_PATTERNS again.",
+    "The container's project check passes and the colcon job still builds and tests both ROS 2 packages."
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_can_system_interface.py -q",
+    "make container-project-check",
+    "make container-colcon-test",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-541-socketcan-ci-noexec.json"
+  ],
+  "evidence": [
+    "pytest output from the container's project check showing the explicit skip reason rather than the PermissionError",
+    "colcon test output from the image showing the joint frame codec gtest cases executed"
+  ],
+  "stop_conditions": [
+    "The fix would require executing binaries from the container's noexec tmpfs, or weakening its mount options."
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "A skip reduces the pytest-level claim in the container; the gtest cases still execute there through `make container-colcon-test`, which is named in the skip reason.",
+    "The workflow pattern is an additional trigger for the same make targets, not a second build recipe.",
+    "Fallback: revert the two edits; the codec tests then stay covered only by the hosted-runner foundation job."
+  ]
+}
