@@ -47,6 +47,48 @@ def test_directional_stability_publishes_all_edges_and_pose_ids() -> None:
         assert all(result["limiting_support_edge"] for result in case["directions"].values())
     assert report["stability"]["gates"]["drive"]["limiting_direction"] == "-Y"
     assert report["stability"]["gates"]["stabilized"]["limiting_direction"] == "-Y"
+    shared = report["stability"]["cases"]["shared_workspace"]
+    raised = report["stability"]["cases"]["raised"]
+    assert shared["center_of_gravity_mm"] != raised["center_of_gravity_mm"]
+    assert shared["minimum_tip_angle_deg"] < raised["minimum_tip_angle_deg"]
+
+
+def test_pose_offset_provenance_and_headroom_are_published() -> None:
+    module = load_generator()
+    report = module.analyse()
+    cases = report["stability"]["cases"]
+    # The offset is a screening assumption, not a derived mass model: it must
+    # never be published as if it were measured.
+    assert cases["shared_workspace"]["center_of_gravity_offset_status"] == "ESTIMATE"
+    assert cases["shared_workspace"]["center_of_gravity_offset_source"]
+    for case in cases.values():
+        if case.get("center_of_gravity_offset_mm") == [0.0, 0.0, 0.0]:
+            assert case["center_of_gravity_offset_status"] is None
+    # Headroom must be the published distance to the gate, computed from the
+    # limiting direction rather than restated from the threshold.
+    for case in cases.values():
+        limiting = case["directions"][case["limiting_direction"]]
+        expected = round(case["minimum_tip_angle_deg"] - limiting["threshold_deg"], 1)
+        assert case["minimum_tip_angle_headroom_deg"] == expected
+        assert (case["minimum_tip_angle_headroom_deg"] >= 0) is case["pass"]
+
+
+def test_pose_offset_outside_support_polygon_fails_closed() -> None:
+    module = load_generator()
+    broken = copy.deepcopy(module.SPEC)
+    broken["stability_load_cases"]["shared_workspace"]["center_of_gravity_offset_mm"] = [0, -600, 0]
+    original = module.SPEC
+    module.SPEC = broken
+    try:
+        report = module.analyse()
+    finally:
+        module.SPEC = original
+    case = report["stability"]["cases"]["shared_workspace"]
+    assert case["pass"] is False
+    assert case["minimum_tip_angle_deg"] < 0
+    assert report["stability"]["gates"]["stabilized"]["pass"] is False
+    assert report["checks"]["stabilized_tip_angle_at_least_35_deg"] is False
+    assert report["status"] == "CONCEPT_PHYSICAL_VALIDATION_REQUIRED"
 
 
 def test_audited_tip_angles_fail_configured_thresholds() -> None:

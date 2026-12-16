@@ -292,7 +292,7 @@
     "stowed": {"source_load_case": "navigation_low", "configuration": "drive", "pose_identifier": "stowed_navigation", "description": "stowed navigation with stabilizers retracted"},
     "raised": {"source_load_case": "stabilized_manipulation", "configuration": "stabilized", "pose_identifier": "raised_lift", "description": "lift raised at the working height"},
     "payload": {"source_load_case": "stabilized_manipulation", "configuration": "stabilized", "pose_identifier": "raised_payload", "description": "rated bimanual payload at forward reach"},
-    "shared_workspace": {"source_load_case": "stabilized_manipulation", "configuration": "stabilized", "pose_identifier": "raised_shared_workspace", "description": "both arms in coordinated shared workspace"},
+    "shared_workspace": {"source_load_case": "stabilized_manipulation", "configuration": "stabilized", "pose_identifier": "raised_shared_workspace", "center_of_gravity_offset_mm": [0, -20, 0], "center_of_gravity_offset_status": "ESTIMATE", "center_of_gravity_offset_source": "shared_workspace_forward_reach_screening_assumption", "description": "both arms reaching forward into the shared workspace"},
     "emergency_stop": {"source_load_case": "navigation_low", "configuration": "drive", "pose_identifier": "stowed_emergency_stop", "dynamic_stability_factor": 2.0, "description": "braked emergency-stop screening pose"},
     "stabilizer_deployed": {"source_load_case": "stabilized_manipulation", "configuration": "stabilized", "pose_identifier": "raised_stabilizer_deployed", "description": "all four stabilizers deployed and loaded"}
   },

@@ -6,7 +6,7 @@
     "revision": "D",
     "authoritative_source": "hardware/mechanical/design-spec.json#components",
     "source_hashes": {
-      "design_spec_sha256": "311ac2613644ec708816c7e5484976cb4d8d66b294ec309948c94fb158247074",
+      "design_spec_sha256": "97b045468899984549a0c77824dd2f1cc05a2d57cc678457ac1a13d6baa70955",
       "mass_ledger_sha256": "a9f111bc3b9954b44766f17227883bc5a98fc113f1568449613340112387793a",
       "legacy_mass_ledger_sha256": "45d674b325d51de56b253f3ce3abcdd250e6e01d724d0c8d877cd2e2ecd5eb90"
     },
@@ -50,13 +50,13 @@
         -22.4,
         512.0
       ],
-      "minimum_support_margin_mm": 387.6,
-      "tip_angle_deg": 37.1
+      "minimum_support_margin_mm": 367.6,
+      "tip_angle_deg": 35.7
     }
   },
-  "static_tip_angle_deg": 37.1,
+  "static_tip_angle_deg": 35.7,
   "drive_footprint_tip_angle_deg": 27.5,
-  "stabilized_tip_angle_deg": 37.1,
+  "stabilized_tip_angle_deg": 35.7,
   "stability": {
     "calculation_version": "revision-d-directional-stability-1",
     "coordinate_convention": {
@@ -209,8 +209,21 @@
         "pass": true,
         "configuration": "drive",
         "source_load_case": "navigation_low",
+        "center_of_gravity_mm": [
+          0.0,
+          -8.0,
+          358.5
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "stowed navigation with stabilizers retracted",
+        "minimum_tip_angle_headroom_deg": 2.5,
         "dynamic_stability_factor_valid": true
       },
       "raised": {
@@ -259,8 +272,21 @@
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -22.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "lift raised at the working height",
+        "minimum_tip_angle_headroom_deg": 2.1,
         "dynamic_stability_factor_valid": true
       },
       "payload": {
@@ -309,8 +335,21 @@
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -22.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "rated bimanual payload at forward reach",
+        "minimum_tip_angle_headroom_deg": 2.1,
         "dynamic_stability_factor_valid": true
       },
       "shared_workspace": {
@@ -336,8 +375,8 @@
           },
           "+Y": {
             "direction": "+Y",
-            "support_margin_mm": 432.4,
-            "tip_angle_deg": 40.2,
+            "support_margin_mm": 452.4,
+            "tip_angle_deg": 41.5,
             "limiting_support_edge": "stabilizer_rear_edge",
             "pose_identifier": "raised_shared_workspace",
             "threshold_deg": 35.0,
@@ -345,22 +384,35 @@
           },
           "-Y": {
             "direction": "-Y",
-            "support_margin_mm": 387.6,
-            "tip_angle_deg": 37.1,
+            "support_margin_mm": 367.6,
+            "tip_angle_deg": 35.7,
             "limiting_support_edge": "stabilizer_front_edge",
             "pose_identifier": "raised_shared_workspace",
             "threshold_deg": 35.0,
             "pass": true
           }
         },
-        "minimum_tip_angle_deg": 37.1,
+        "minimum_tip_angle_deg": 35.7,
         "limiting_direction": "-Y",
         "limiting_support_edge": "stabilizer_front_edge",
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -42.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          -20.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": "ESTIMATE",
+        "center_of_gravity_offset_source": "shared_workspace_forward_reach_screening_assumption",
         "dynamic_stability_factor": 1.0,
-        "description": "both arms in coordinated shared workspace",
+        "description": "both arms reaching forward into the shared workspace",
+        "minimum_tip_angle_headroom_deg": 0.7,
         "dynamic_stability_factor_valid": true
       },
       "emergency_stop": {
@@ -409,8 +461,21 @@
         "pass": true,
         "configuration": "drive",
         "source_load_case": "navigation_low",
+        "center_of_gravity_mm": [
+          0.0,
+          -8.0,
+          358.5
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 2.0,
         "description": "braked emergency-stop screening pose",
+        "minimum_tip_angle_headroom_deg": 2.5,
         "dynamic_stability_factor_valid": true
       },
       "stabilizer_deployed": {
@@ -459,8 +524,21 @@
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -22.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "all four stabilizers deployed and loaded",
+        "minimum_tip_angle_headroom_deg": 2.1,
         "dynamic_stability_factor_valid": true
       }
     },
@@ -511,8 +589,21 @@
         "pass": true,
         "configuration": "drive",
         "source_load_case": "navigation_low",
+        "center_of_gravity_mm": [
+          0.0,
+          -8.0,
+          358.5
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "stowed navigation with stabilizers retracted",
+        "minimum_tip_angle_headroom_deg": 2.5,
         "dynamic_stability_factor_valid": true
       },
       "raised": {
@@ -561,8 +652,21 @@
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -22.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "lift raised at the working height",
+        "minimum_tip_angle_headroom_deg": 2.1,
         "dynamic_stability_factor_valid": true
       },
       "payload": {
@@ -611,8 +715,21 @@
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -22.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "rated bimanual payload at forward reach",
+        "minimum_tip_angle_headroom_deg": 2.1,
         "dynamic_stability_factor_valid": true
       },
       "shared_workspace": {
@@ -638,8 +755,8 @@
           },
           "+Y": {
             "direction": "+Y",
-            "support_margin_mm": 432.4,
-            "tip_angle_deg": 40.2,
+            "support_margin_mm": 452.4,
+            "tip_angle_deg": 41.5,
             "limiting_support_edge": "stabilizer_rear_edge",
             "pose_identifier": "raised_shared_workspace",
             "threshold_deg": 35.0,
@@ -647,22 +764,35 @@
           },
           "-Y": {
             "direction": "-Y",
-            "support_margin_mm": 387.6,
-            "tip_angle_deg": 37.1,
+            "support_margin_mm": 367.6,
+            "tip_angle_deg": 35.7,
             "limiting_support_edge": "stabilizer_front_edge",
             "pose_identifier": "raised_shared_workspace",
             "threshold_deg": 35.0,
             "pass": true
           }
         },
-        "minimum_tip_angle_deg": 37.1,
+        "minimum_tip_angle_deg": 35.7,
         "limiting_direction": "-Y",
         "limiting_support_edge": "stabilizer_front_edge",
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -42.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          -20.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": "ESTIMATE",
+        "center_of_gravity_offset_source": "shared_workspace_forward_reach_screening_assumption",
         "dynamic_stability_factor": 1.0,
-        "description": "both arms in coordinated shared workspace",
+        "description": "both arms reaching forward into the shared workspace",
+        "minimum_tip_angle_headroom_deg": 0.7,
         "dynamic_stability_factor_valid": true
       },
       "emergency_stop": {
@@ -711,8 +841,21 @@
         "pass": true,
         "configuration": "drive",
         "source_load_case": "navigation_low",
+        "center_of_gravity_mm": [
+          0.0,
+          -8.0,
+          358.5
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 2.0,
         "description": "braked emergency-stop screening pose",
+        "minimum_tip_angle_headroom_deg": 2.5,
         "dynamic_stability_factor_valid": true
       },
       "stabilizer_deployed": {
@@ -761,8 +904,21 @@
         "pass": true,
         "configuration": "stabilized",
         "source_load_case": "stabilized_manipulation",
+        "center_of_gravity_mm": [
+          0.0,
+          -22.4,
+          512.0
+        ],
+        "center_of_gravity_offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "center_of_gravity_offset_status": null,
+        "center_of_gravity_offset_source": null,
         "dynamic_stability_factor": 1.0,
         "description": "all four stabilizers deployed and loaded",
+        "minimum_tip_angle_headroom_deg": 2.1,
         "dynamic_stability_factor_valid": true
       }
     },
@@ -854,15 +1010,15 @@
           },
           "-Y": {
             "direction": "-Y",
-            "support_margin_mm": 387.6,
-            "tip_angle_deg": 37.1,
+            "support_margin_mm": 367.6,
+            "tip_angle_deg": 35.7,
             "limiting_support_edge": "stabilizer_front_edge",
-            "pose_identifier": "raised_lift",
+            "pose_identifier": "raised_shared_workspace",
             "threshold_deg": 35.0,
             "pass": true
           }
         },
-        "minimum_tip_angle_deg": 37.1,
+        "minimum_tip_angle_deg": 35.7,
         "limiting_direction": "-Y",
         "limiting_support_edge": "stabilizer_front_edge",
         "pass": true
@@ -924,11 +1080,7 @@
   "geometry_checks": {
     "stowed_plus_travel_matches_raised_height": true,
     "raised_height_matches_enclosure_height": true,
-    "torso_starts_above_base": true,
-    "generated_step_top_matches_target": true,
-    "navigation_step_top_matches_stowed_height": true,
-    "navigation_footprint_matches_base": true,
-    "stabilized_footprint_matches_support_polygon": true
+    "torso_starts_above_base": true
   },
   "scad_parameters": {
     "checks": {
@@ -1068,22 +1220,8 @@
     "shared_parameters_match_design_spec": true
   },
   "generated_geometry": {
-    "status": "MEASURED",
-    "assembly_bounds_mm": {
-      "xmin_mm": -410.0,
-      "xmax_mm": 410.0,
-      "ymin_mm": -410.0,
-      "ymax_mm": 410.0,
-      "zmin_mm": 0.0,
-      "zmax_mm": 1450.0
-    },
-    "navigation_bounds_mm": {
-      "xmin_mm": -270.0,
-      "xmax_mm": 270.0,
-      "ymin_mm": -260.0,
-      "ymax_mm": 260.0,
-      "zmin_mm": 0.0,
-      "zmax_mm": 1100.0
-    }
+    "status": "NOT_MEASURED",
+    "assembly_bounds_mm": null,
+    "navigation_bounds_mm": null
   }
 }

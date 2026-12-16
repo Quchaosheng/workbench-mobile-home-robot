@@ -58,7 +58,7 @@
     "model_id": "REV-D-MASS-001",
     "revision": "D",
     "source_hashes": {
-      "design_spec_sha256": "311ac2613644ec708816c7e5484976cb4d8d66b294ec309948c94fb158247074",
+      "design_spec_sha256": "97b045468899984549a0c77824dd2f1cc05a2d57cc678457ac1a13d6baa70955",
       "legacy_mass_ledger_sha256": "45d674b325d51de56b253f3ce3abcdd250e6e01d724d0c8d877cd2e2ecd5eb90",
       "mass_ledger_sha256": "a9f111bc3b9954b44766f17227883bc5a98fc113f1568449613340112387793a"
     },

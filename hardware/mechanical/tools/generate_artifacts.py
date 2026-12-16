@@ -622,8 +622,15 @@ def analyse() -> dict[str, object]:
             }
             continue
         try:
+            # A pose may shift the source case's center of gravity without a
+            # second mass model. An offset outside the support polygon makes
+            # that direction fail closed instead of inheriting the source case.
+            offset = case_spec.get("center_of_gravity_offset_mm", [0, 0, 0])
+            shifted_cg = [
+                float(base) + float(delta) for base, delta in zip(source["center_of_gravity_mm"], offset, strict=True)
+            ]
             result = calculate_directional_stability(
-                source["center_of_gravity_mm"],
+                shifted_cg,
                 polygon,
                 str(case_spec.get("pose_identifier", case_id)),
                 float(threshold),
@@ -642,9 +649,22 @@ def analyse() -> dict[str, object]:
             {
                 "configuration": configuration,
                 "source_load_case": source_case,
+                "center_of_gravity_mm": [round(value, 1) for value in shifted_cg],
+                "center_of_gravity_offset_mm": [float(value) for value in offset],
+                "center_of_gravity_offset_status": case_spec.get("center_of_gravity_offset_status"),
+                "center_of_gravity_offset_source": case_spec.get("center_of_gravity_offset_source"),
                 "dynamic_stability_factor": case_spec.get("dynamic_stability_factor", 1.0),
                 "description": case_spec.get("description", source.get("description")),
             }
+        )
+        # Keep the distance to the gate visible: "pass" alone hides a pose that
+        # clears its threshold by a fraction of a degree.
+        limiting_dir = (result.get("directions") or {}).get(str(result.get("limiting_direction")))
+        limiting_threshold = limiting_dir.get("threshold_deg") if limiting_dir else threshold
+        result["minimum_tip_angle_headroom_deg"] = (
+            round(float(result["minimum_tip_angle_deg"]) - float(limiting_threshold), 1)
+            if result.get("minimum_tip_angle_deg") is not None and limiting_threshold is not None
+            else None
         )
         try:
             dynamic_factor_valid = (
