@@ -1080,7 +1080,11 @@
   "geometry_checks": {
     "stowed_plus_travel_matches_raised_height": true,
     "raised_height_matches_enclosure_height": true,
-    "torso_starts_above_base": true
+    "torso_starts_above_base": true,
+    "generated_step_top_matches_target": true,
+    "navigation_step_top_matches_stowed_height": true,
+    "navigation_footprint_matches_base": true,
+    "stabilized_footprint_matches_support_polygon": true
   },
   "scad_parameters": {
     "checks": {
@@ -1220,8 +1224,22 @@
     "shared_parameters_match_design_spec": true
   },
   "generated_geometry": {
-    "status": "NOT_MEASURED",
-    "assembly_bounds_mm": null,
-    "navigation_bounds_mm": null
+    "status": "MEASURED",
+    "assembly_bounds_mm": {
+      "xmin_mm": -410.0,
+      "xmax_mm": 410.0,
+      "ymin_mm": -410.0,
+      "ymax_mm": 410.0,
+      "zmin_mm": 0.0,
+      "zmax_mm": 1450.0
+    },
+    "navigation_bounds_mm": {
+      "xmin_mm": -270.0,
+      "xmax_mm": 270.0,
+      "ymin_mm": -260.0,
+      "ymax_mm": 260.0,
+      "zmin_mm": 0.0,
+      "zmax_mm": 1100.0
+    }
   }
 }
