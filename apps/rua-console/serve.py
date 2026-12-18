@@ -14,6 +14,7 @@ RoboTrace CLI are invoked as real subprocesses, never reimplemented in JS.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import mimetypes
 import os
@@ -67,6 +68,7 @@ try:
         EnvironmentObservation,
         RobotUseAgent,
     )
+    from workbench_agent_runtime.skill_runtime_gate import SkillRuntimeGate
     from workbench_agent_runtime.policy_validator import PolicyValidator
     from workbench_agent_runtime.tool_registry import ToolRegistry
     from workbench_contracts import (
@@ -135,7 +137,6 @@ ROBOTRACE_CLI = Path(
 DET_RUNNER = Path(
     os.environ.get("DET_SKILL_RUNNER", str(WORKSPACE / "det-embodied-rt" / "build" / "det_rt_skill_runner"))
 )
-
 
 def _iso_now() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -225,11 +226,12 @@ class ScriptedProvider:
 class ConsoleWorld:
     """Deterministic tabletop executor + independent observer for the console."""
 
-    def __init__(self, run_id: str, initial_location: str | None) -> None:
+    def __init__(self, run_id: str, initial_location: str | None, fail_once: tuple[str, ...] = ()) -> None:
         self.run_id = run_id
         self.location = initial_location
         self.actions: list[str] = []
         self.observations = 0
+        self.fail_once = set(fail_once)
 
     def observe(self, target_id: str) -> EnvironmentObservation:
         self.observations += 1
@@ -240,7 +242,10 @@ class ConsoleWorld:
     def dispatch(self, action: Any) -> Any:
         self.actions.append(action.action_type.value)
         succeeded = True
-        if action.action_type is ActionType.GRASP:
+        if action.action_type.value in self.fail_once:
+            self.fail_once.discard(action.action_type.value)
+            succeeded = False
+        elif action.action_type is ActionType.GRASP:
             if self.location == "table":
                 self.location = "gripper"
             else:
@@ -275,7 +280,12 @@ def _serialize_observation(obs: Any) -> dict[str, Any] | None:
     return None if obs is None else obs.as_dict()
 
 
-def _serialize_workbench_report(report: Any, world: ConsoleWorld, provider: ScriptedProvider) -> dict[str, Any]:
+def _serialize_workbench_report(
+    report: Any,
+    world: ConsoleWorld,
+    provider: ScriptedProvider,
+    live_requests: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     steps = []
     for step in report.steps:
         steps.append(
@@ -289,6 +299,11 @@ def _serialize_workbench_report(report: Any, world: ConsoleWorld, provider: Scri
                 "succeeded": step.succeeded,
                 "detail": step.detail,
                 "observation_after": _serialize_observation(step.observation_after),
+                **(
+                    {"skill_request_id": (live_requests or {}).get("by_action", {}).get(step.action.action_id)}
+                    if live_requests is not None
+                    else {}
+                ),
             }
         )
     return {
@@ -451,7 +466,9 @@ def _norm_argv(argv: list[str]) -> list[str]:
     return out
 
 
-def _run_workbench(scenario_id: str) -> tuple[dict[str, Any], Any, ScriptedProvider, dict[str, Any]]:
+def _run_workbench(
+    scenario_id: str, *, live_runtime: bool = False
+) -> tuple[dict[str, Any], Any, ScriptedProvider, dict[str, Any], dict[str, Any] | None]:
     if WORKBENCH_IMPORT_ERROR is not None:
         raise RuntimeError(
             "Workbench Python dependencies are unavailable. Start the console with the repo venv: "
@@ -470,25 +487,147 @@ def _run_workbench(scenario_id: str) -> tuple[dict[str, Any], Any, ScriptedProvi
         policy_config={"policy_version": "rua-console-v1", "high_impact_actions": frozenset()},
     )
     trace = AgentTraceRecorder()
+    gate: SkillRuntimeGate | None = None
+    if live_runtime:
+        if not (DET_RUNNER.is_file() and os.access(DET_RUNNER, os.X_OK)):
+            raise RuntimeError(f"det skill runner missing: {DET_RUNNER} (run ./build.sh in det-embodied-rt)")
+        gate = SkillRuntimeGate(world, str(DET_RUNNER), skill_ids=SKILL_IDS)
     agent = RobotUseAgent(
         provider=provider,
         observer=world,
-        adapter=world,
+        adapter=gate if gate is not None else world,
         registry=registry,
         policy_validator=policy,
         trace_sink=trace,
     )
-    report = agent.run(
-        goal=GOAL,
-        target_id=TARGET,
-        destination_id=DESTINATION,
-        run_id=run_id,
-    )
-    wb = _serialize_workbench_report(report, world, provider)
+    try:
+        report = agent.run(
+            goal=GOAL,
+            target_id=TARGET,
+            destination_id=DESTINATION,
+            run_id=run_id,
+        )
+    finally:
+        if gate is not None:
+            gate.close()
+    live: dict[str, Any] | None = None
+    if gate is not None:
+        live = {
+            "by_action": {item["action_id"]: item["request_id"] for item in gate.identities},
+            "commands": gate.commands,
+            "dispatch_spans": gate.spans,
+            "events": gate.events(),
+            "results": (gate.responses[-1].get("results", []) if gate.responses else []),
+            "responses": gate.responses,
+            "starts": gate.responses[-1].get("starts", 0) if gate.responses else 0,
+            "cancel_requests": gate.responses[-1].get("cancel_requests", 0) if gate.responses else 0,
+        }
+    wb = _serialize_workbench_report(report, world, provider, live)
     wb["run_id"] = run_id
     wb["goal"] = GOAL
     wb["scenario"] = {"id": scenario_id, **scenario}
-    return wb, trace, provider, scenario
+    return wb, trace, provider, scenario, live
+
+
+def run_live(scenario_id: str) -> dict[str, Any]:
+    """Live mode: the persistent det runner gates each Workbench action before dispatch."""
+    if scenario_id not in SCENARIOS:
+        raise ValueError(f"unknown scenario: {scenario_id}")
+    started = _iso_now()
+    t0 = time.perf_counter()
+    wb, trace, _provider, _scenario, live = _run_workbench(scenario_id, live_runtime=True)
+    if live is None:
+        raise RuntimeError("live runtime produced no request records")
+    events = live["events"]
+    stdout = "\n".join(json.dumps(item, ensure_ascii=False) for item in live["responses"]) + "\n"
+    runtime = {
+        "ok": True,
+        "mode": "live",
+        "synthetic_timestamps": False,
+        "note": "persistent det_rt_skill_runner gated every Workbench action before dispatch; timestamps from time.monotonic_ns",
+        "responses": live["responses"],
+        "command_lines": live["commands"],
+        "dispatch_spans": live["dispatch_spans"],
+        "events": events,
+        "results": live["results"],
+        "stdout": stdout,
+        "stderr": "",
+        "returncode": 0,
+        "argv": [str(DET_RUNNER)],
+        "starts": live["starts"],
+        "cancel_requests": live["cancel_requests"],
+    }
+    with tempfile.TemporaryDirectory(prefix="rua-console-live-") as tmp:
+        temp = Path(tmp)
+        trace_path = temp / "agent-trace.ndjson"
+        trace.write_ndjson(trace_path)
+        trace_text = trace_path.read_text(encoding="utf-8")
+        perfetto_path = temp / "perfetto.json"
+        robotrace = run_robotrace(trace_path, perfetto_path)
+    wb["trace"] = {"events": trace.events, "ndjson": trace_text}
+    duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    artifacts = {
+        "workbench_report": {
+            "filename": f"{wb['run_id']}-workbench.json",
+            "mime": "application/json",
+            "text": json.dumps(wb, ensure_ascii=False, indent=2) + "\n",
+        },
+        "agent_trace": {
+            "filename": f"{wb['run_id']}-agent-trace.ndjson",
+            "mime": "application/x-ndjson",
+            "text": trace_text,
+        },
+        "det_runtime": {
+            "filename": f"{wb['run_id']}-det-runtime.jsonl",
+            "mime": "application/x-ndjson",
+            "text": stdout,
+        },
+        "robotrace_report": {
+            "filename": f"{wb['run_id']}-robotrace-report.txt",
+            "mime": "text/plain",
+            "text": robotrace["report"],
+        },
+        "perfetto": {
+            "filename": f"{wb['run_id']}-perfetto.json",
+            "mime": "application/json",
+            "text": robotrace["trace_text"],
+        },
+    }
+    commands = [
+        {
+            "component": "det-embodied-rt",
+            "binary": _norm_argv([str(DET_RUNNER)])[0],
+            "argv": _norm_argv(runtime["argv"]),
+            "stdin_lines": len(live["responses"]),
+            "returncode": 0,
+        },
+        {
+            "component": "RoboTraceOpt",
+            "binary": _norm_argv([str(ROBOTRACE_CLI)])[0],
+            "argv": [
+                _norm_argv([str(ROBOTRACE_CLI)])[0],
+                "--agent-events",
+                artifacts["agent_trace"]["filename"],
+                "--trace",
+                artifacts["perfetto"]["filename"],
+            ],
+            "returncode": robotrace["returncode"],
+        },
+    ]
+    return {
+        "ok": True,
+        "console_mode": mode_payload(resolve_mode()),
+        "run_id": wb["run_id"],
+        "scenario": wb["scenario"],
+        "started_at": started,
+        "duration_ms": duration_ms,
+        "workbench": wb,
+        "runtime": runtime,
+        "execution_mode": "live",
+        "robotrace": robotrace,
+        "commands": commands,
+        "artifacts": artifacts,
+    }
 
 
 def run_integrated(scenario_id: str) -> dict[str, Any]:
@@ -496,7 +635,7 @@ def run_integrated(scenario_id: str) -> dict[str, Any]:
         raise ValueError(f"unknown scenario: {scenario_id}")
     started = _iso_now()
     t0 = time.perf_counter()
-    wb, trace, _provider, _scenario = _run_workbench(scenario_id)
+    wb, trace, _provider, _scenario, _live = _run_workbench(scenario_id)
 
     runtime_commands = _command_lines_for_steps(wb["steps"])
     runtime = run_skill_runtime(runtime_commands)
@@ -743,7 +882,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 scenario = body.get("scenario", "table")
                 if not isinstance(scenario, str):
                     raise ValueError("scenario must be a string")
-                payload = run_integrated(scenario)
+                if body.get("mode", "replay") == "live":
+                    payload = run_live(scenario)
+                else:
+                    payload = run_integrated(scenario)
                 self._send_json(200, payload)
                 return
             if path == "/api/runtime/run":
