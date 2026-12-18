@@ -14,6 +14,7 @@ between a short warm-up batch and a long batch; bounded structures mean both
 peaks are essentially equal.  Run:
     python3 apps/rua-console/test_memory_stability.py [long_cycles]
 """
+
 from __future__ import annotations
 
 import json
@@ -32,7 +33,9 @@ RUNNER = Path(os.environ.get("DET_SKILL_RUNNER", str(WORKSPACE / "det-embodied-r
 def _peak_rss_kib(cycles: int) -> tuple[int, int, int]:
     """Run one batch in this process; return (peak_rss_kib, max_results, max_events)."""
     before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-    proc = subprocess.Popen([str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+    proc = subprocess.Popen(
+        [str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1
+    )
     assert proc.stdin and proc.stdout
     max_results = 0
     max_events = 0
@@ -73,15 +76,29 @@ def main() -> int:
         print(f"[SKIP] det runner missing: {RUNNER}")
         return 0
     # Warm-up batch (also proves the short run is clean), then the long batch.
-    short_peak, short_results, short_events = _peak_rss_kib(500)
+    short_peak, _, _ = _peak_rss_kib(500)
     long_peak, long_results, long_events = _peak_rss_kib(long_cycles)
-    print(json.dumps({"short_cycles": 500, "short_peak_rss_kib": short_peak, "long_cycles": long_cycles,
-                      "long_peak_rss_kib": long_peak, "growth_kib": long_peak - short_peak,
-                      "max_results": long_results, "max_events_per_cmd": long_events}))
+    print(
+        json.dumps(
+            {
+                "short_cycles": 500,
+                "short_peak_rss_kib": short_peak,
+                "long_cycles": long_cycles,
+                "long_peak_rss_kib": long_peak,
+                "growth_kib": long_peak - short_peak,
+                "max_results": long_results,
+                "max_events_per_cmd": long_events,
+            }
+        )
+    )
     assert long_results <= 16 and long_events <= 64, (long_results, long_events)
     # Bounded structures: the long batch must not need materially more peak RSS than the short one.
     assert long_peak - short_peak <= 2048, f"peak RSS grew by {long_peak - short_peak} KiB"
-    print(f"memory stability: {long_cycles} cycles PASS (max results {long_results}, max events/cmd {long_events}, peak growth {long_peak - short_peak} KiB)")
+    summary = (
+        f"memory stability: {long_cycles} cycles PASS "
+        f"(max results {long_results}, max events/cmd {long_events}, peak growth {long_peak - short_peak} KiB)"
+    )
+    print(summary)
     return 0
 
 

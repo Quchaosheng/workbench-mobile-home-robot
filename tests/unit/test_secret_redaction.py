@@ -8,6 +8,7 @@ of silently shipping a secret to a CI artifact.
 
 import io
 import json
+import shlex
 import sys
 import tempfile
 import textwrap
@@ -322,7 +323,7 @@ class InjectedFailureReportTests(unittest.TestCase):
         )
         with self.assertRaises(RuntimeError) as caught:
             run_external(
-                f"{sys.executable} {runner} --api-key {MODEL_KEY}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} --api-key {MODEL_KEY}",
                 self._manifest(directory),
                 directory / "out.jsonl",
                 1005,
@@ -341,7 +342,7 @@ class InjectedFailureReportTests(unittest.TestCase):
         runner.write_text("import time; time.sleep(600)", encoding="utf-8")
         with self.assertRaises(ExternalRunnerTimeout) as caught:
             run_external(
-                f"{sys.executable} {runner} --access-token {GITHUB_TOKEN}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} --access-token {GITHUB_TOKEN}",
                 self._manifest(directory),
                 directory / "out.jsonl",
                 1005,

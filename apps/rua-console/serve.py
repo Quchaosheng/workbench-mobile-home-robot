@@ -11,10 +11,10 @@ The HTTP server itself only uses the standard library. Workbench's Python
 packages need pydantic (see the repository's `.venv`); the C++ runner and
 RoboTrace CLI are invoked as real subprocesses, never reimplemented in JS.
 """
+
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
 import mimetypes
 import os
@@ -24,7 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -32,7 +32,6 @@ from urllib.parse import unquote, urlsplit
 
 from run_mode import (
     CONSOLE_MODES,
-    DEFAULT_MODE,
     ProductionModeBlocked,
     ensure_mode_allowed,
     mode_payload,
@@ -68,8 +67,8 @@ try:
         EnvironmentObservation,
         RobotUseAgent,
     )
-    from workbench_agent_runtime.skill_runtime_gate import SkillRuntimeGate
     from workbench_agent_runtime.policy_validator import PolicyValidator
+    from workbench_agent_runtime.skill_runtime_gate import SkillRuntimeGate
     from workbench_agent_runtime.tool_registry import ToolRegistry
     from workbench_contracts import (
         ActionOutcome,
@@ -78,7 +77,7 @@ try:
         DeviceState,
         DispatchState,
     )
-except Exception as exc:  # pragma: no cover - dependency error path
+except Exception as exc:  # noqa: BLE001  # pragma: no cover - dependency error path
     WORKBENCH_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
 
 GOAL = "Put the red block from the table into the tray."
@@ -131,15 +130,14 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     },
 }
 
-ROBOTRACE_CLI = Path(
-    os.environ.get("ROBOTRACE_CLI", str(WORKSPACE / "RoboTraceOpt-v3" / "build" / "rtopt_cli"))
-)
+ROBOTRACE_CLI = Path(os.environ.get("ROBOTRACE_CLI", str(WORKSPACE / "RoboTraceOpt-v3" / "build" / "rtopt_cli")))
 DET_RUNNER = Path(
     os.environ.get("DET_SKILL_RUNNER", str(WORKSPACE / "det-embodied-rt" / "build" / "det_rt_skill_runner"))
 )
 
+
 def _iso_now() -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return datetime.now(UTC).astimezone().isoformat(timespec="seconds")
 
 
 def _component_state() -> dict[str, dict[str, Any]]:
@@ -475,10 +473,7 @@ def _run_workbench(
             f".venv/bin/python apps/rua-console/serve.py --port 4173 ({WORKBENCH_IMPORT_ERROR})"
         )
     scenario = SCENARIOS[scenario_id]
-    run_id = (
-        f"console-{scenario_id}-"
-        f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(2)}"
-    )
+    run_id = f"console-{scenario_id}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(2)}"
     provider = ScriptedProvider(scenario["provider"])
     world = ConsoleWorld(run_id, scenario["initial_location"])
     registry = ToolRegistry()
@@ -544,7 +539,10 @@ def run_live(scenario_id: str) -> dict[str, Any]:
         "ok": True,
         "mode": "live",
         "synthetic_timestamps": False,
-        "note": "persistent det_rt_skill_runner gated every Workbench action before dispatch; timestamps from time.monotonic_ns",
+        "note": (
+            "persistent det_rt_skill_runner gated every Workbench action before dispatch; "
+            "timestamps from time.monotonic_ns"
+        ),
         "responses": live["responses"],
         "command_lines": live["commands"],
         "dispatch_spans": live["dispatch_spans"],
@@ -745,7 +743,13 @@ def run_runtime_case(scenario_id: str = "cua-rua") -> dict[str, Any]:
         "scenario": scenario_id,
         "started_at": started,
         "duration_ms": duration_ms,
-        "commands": [{"component": "det-embodied-rt", "argv": _norm_argv(runtime["argv"]), "returncode": runtime["returncode"]}],
+        "commands": [
+            {
+                "component": "det-embodied-rt",
+                "argv": _norm_argv(runtime["argv"]),
+                "returncode": runtime["returncode"],
+            }
+        ],
         "command_lines": CUA_RUA_COMMANDS,
         "events": runtime["events"],
         "results": runtime["results"],
@@ -768,10 +772,10 @@ MIME = {
 }
 
 NOT_FOUND_HTML = (
-    "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><title>404</title>"
+    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>404</title>'
     "<body style=\"font-family:-apple-system,'PingFang SC',sans-serif;background:#f3f2ed;color:#171c19;padding:40px\">"
-    "<p style=\"font-family:ui-monospace,monospace\">404 NOT FOUND</p>"
-    "<p><a href=\"/\" style=\"color:#1f5c45\">返回 RUA / CUA Console</a></p></body></html>"
+    '<p style="font-family:ui-monospace,monospace">404 NOT FOUND</p>'
+    '<p><a href="/" style="color:#1f5c45">返回 RUA / CUA Console</a></p></body></html>'
 )
 
 
@@ -848,7 +852,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             raise PermissionError(str(exc)) from exc
         return data
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path == "/api/health":
             self._send_json(200, health_payload())
@@ -864,10 +868,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             return
         self._serve_static(path, send_body=True)
 
-    def do_HEAD(self) -> None:  # noqa: N802
+    def do_HEAD(self) -> None:
         self._serve_static(urlsplit(self.path).path, send_body=False)
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         path = urlsplit(self.path).path
         try:
             body = self._read_json()
@@ -920,7 +924,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         self._send(200, data, content_type, send_body=send_body)
 
     def log_message(self, fmt: str, *args: object) -> None:
-        sys.stderr.write("[rua-console] %s %s\n" % (self.address_string(), fmt % args))
+        sys.stderr.write(f"[rua-console] {self.address_string()} {fmt % args}\n")
 
 
 def make_server(host: str = "127.0.0.1", port: int = 4173) -> ThreadingHTTPServer:

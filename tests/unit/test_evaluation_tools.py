@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -809,7 +810,7 @@ class ExternalRunnerBoundTests(unittest.TestCase):
         started = time.monotonic()
         with self.assertRaises(ExternalRunnerTimeout) as caught:
             run_external(
-                f"{sys.executable} {runner} {marker}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} {marker}",
                 manifest,
                 directory / "out.jsonl",
                 1005,
@@ -843,7 +844,7 @@ class ExternalRunnerBoundTests(unittest.TestCase):
 
         with self.assertRaises(ExternalRunnerTimeout) as caught:
             run_external(
-                f"{sys.executable} {runner}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))}",
                 self._manifest(1),
                 directory / "out.jsonl",
                 1005,
@@ -864,7 +865,7 @@ class ExternalRunnerBoundTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, r"failed \(3\)"):
             run_external(
-                f"{sys.executable} {runner}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))}",
                 self._manifest(5),
                 output,
                 1005,
@@ -915,7 +916,7 @@ class ExternalRunnerOutputBoundTests(unittest.TestCase):
         )
 
         run_external(
-            f"{sys.executable} {runner} {{output}}",
+            f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} {{output}}",
             self._manifest(5),
             output,
             1005,
@@ -939,7 +940,7 @@ class ExternalRunnerOutputBoundTests(unittest.TestCase):
         )
 
         run_external(
-            f"{sys.executable} {runner} {{output}}",
+            f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} {{output}}",
             self._manifest(5),
             output,
             1005,
@@ -964,7 +965,7 @@ class ExternalRunnerOutputBoundTests(unittest.TestCase):
 
         with self.assertRaises(ExternalRunnerOutputExceeded) as caught:
             run_external(
-                f"{sys.executable} {runner} {{output}}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} {{output}}",
                 self._manifest(5),
                 output,
                 1005,
@@ -998,7 +999,7 @@ class ExternalRunnerOutputBoundTests(unittest.TestCase):
 
         with self.assertRaises(ExternalRunnerOutputExceeded):
             run_external(
-                f"{sys.executable} {runner} {marker}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} {marker}",
                 self._manifest(5),
                 directory / "out.jsonl",
                 1005,
@@ -1033,7 +1034,7 @@ class ExternalRunnerOutputBoundTests(unittest.TestCase):
 
         with self.assertRaises(ExternalRunnerTimeout) as caught:
             run_external(
-                f"{sys.executable} {runner}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))}",
                 self._manifest(1),
                 directory / "out.jsonl",
                 1005,
@@ -1063,7 +1064,7 @@ class ExternalRunnerOutputBoundTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, r"failed \(3\)") as caught:
             run_external(
-                f"{sys.executable} {runner}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))}",
                 self._manifest(5),
                 directory / "out.jsonl",
                 1005,
@@ -1100,7 +1101,7 @@ class ExternalRunnerOutputBoundTests(unittest.TestCase):
                 "--runner",
                 "external",
                 "--runner-command",
-                f"{sys.executable} {runner} {{output}}",
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))} {{output}}",
             ],
             cwd=ROOT,
             capture_output=True,

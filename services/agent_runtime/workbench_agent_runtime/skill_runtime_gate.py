@@ -21,7 +21,7 @@ import json
 import subprocess
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from workbench_contracts import ActionOutcome, ActionResult, DeviceState, DispatchState
@@ -40,7 +40,7 @@ DEFAULT_SKILL_IDS: dict[str, int] = {
 
 
 def _iso_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class SkillRuntimeGate:
@@ -140,11 +140,13 @@ class SkillRuntimeGate:
         box: dict[str, object] = {}
         worker: threading.Thread | None = None
         if run_in_thread:
+
             def _work() -> None:
                 try:
                     box["result"] = self._inner.dispatch(action)
-                except BaseException as exc:  # noqa: BLE001 - hand back to the gate thread
+                except Exception as exc:  # noqa: BLE001 - hand back to the gate thread
                     box["error"] = exc
+
             worker = threading.Thread(target=_work, daemon=True)
             worker.start()
             worker.join(max((deadline_ns - time.monotonic_ns()) / 1e9, 0.0))
@@ -152,7 +154,7 @@ class SkillRuntimeGate:
         else:
             try:
                 box["result"] = self._inner.dispatch(action)
-            except BaseException as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - re-raised after REPORT FAILED
                 box["error"] = exc
             completed_in_time = True
         inner_end_ns = time.monotonic_ns()
@@ -192,12 +194,13 @@ class SkillRuntimeGate:
         refs = [*result.evidence_refs, f"det-skill:{request_id}:{outcome}"]
         return result.model_copy(update={"evidence_refs": refs})
 
-    def _after_timeout(self, action: Any, request_id: int, started_at: str, now_ns: int, worker: threading.Thread) -> ActionResult:
+    def _after_timeout(
+        self, action: Any, request_id: int, started_at: str, now_ns: int, worker: threading.Thread
+    ) -> ActionResult:
         """Runtime deadline hit while the inner adapter is still running: cancel + bounded confirmation."""
         canceled = self._command(f"CANCEL {request_id} {time.monotonic_ns()}")
         worker.join(self._cancel_confirm_s)
         if not worker.is_alive():
-            outcome = "canceled"
             state_text = "canceled"
             action_outcome = ActionOutcome.CANCELED
             device_state = DeviceState.STOPPED
@@ -205,7 +208,6 @@ class SkillRuntimeGate:
         else:
             # No confirmation of stop: send no terminal report (runtime stays
             # CancelRequested, fail-closed); Workbench records a timeout.
-            outcome = "timeout"
             state_text = "unconfirmed"
             action_outcome = ActionOutcome.TIMEOUT
             device_state = DeviceState.UNCONFIRMED

@@ -8,6 +8,7 @@ It starts the real HTTP server on an ephemeral port, exercises every scenario
 through the API (real Workbench Python + real det C++ runner + real RoboTrace
 CLI), checks raw artifacts and static routes, then shuts down.
 """
+
 from __future__ import annotations
 
 import json
@@ -23,7 +24,7 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
-import serve  # noqa: E402
+import serve
 
 PASS = 0
 FAIL = 0
@@ -161,7 +162,9 @@ def main() -> int:
             ("/docs/experiments/rua-ollama-smoke-2026-12-17.md", "#"),
         ):
             code, body = request(base, path)
-            check(f"GET {path} -> 200", code == 200 and needle in body.decode("utf-8", errors="replace"), f"status={code}")
+            check(
+                f"GET {path} -> 200", code == 200 and needle in body.decode("utf-8", errors="replace"), f"status={code}"
+            )
 
         for path in ("/nope.js", "/.git/config", "/docs/%2e%2e/README.md", "/..%2fREADME.md"):
             code, _ = request(base, path)
@@ -180,16 +183,39 @@ def main() -> int:
                 continue
             wb = payload["workbench"]
             actions = [step["action_type"] for step in wb["steps"]]
-            check(f"{scenario}: Workbench outcome/reason", wb["outcome"] == expected["outcome"] and wb["reason"] == expected["reason"], f"{wb['outcome']}/{wb['reason']}")
-            check(f"{scenario}: actions and counts", actions == expected["actions"] and wb["decisions"] == expected["decisions"] and wb["tool_calls"] == expected["tool_calls"], f"actions={actions} decisions={wb['decisions']} calls={wb['tool_calls']}")
+            check(
+                f"{scenario}: Workbench outcome/reason",
+                wb["outcome"] == expected["outcome"] and wb["reason"] == expected["reason"],
+                f"{wb['outcome']}/{wb['reason']}",
+            )
+            check(
+                f"{scenario}: actions and counts",
+                actions == expected["actions"]
+                and wb["decisions"] == expected["decisions"]
+                and wb["tool_calls"] == expected["tool_calls"],
+                f"actions={actions} decisions={wb['decisions']} calls={wb['tool_calls']}",
+            )
             if scenario == "wrong_action":
-                check("wrong_action: rejected before dispatch (0 steps / 0 actions)", wb["steps"] == [] and wb["executor_actions"] == [])
+                check(
+                    "wrong_action: rejected before dispatch (0 steps / 0 actions)",
+                    wb["steps"] == [] and wb["executor_actions"] == [],
+                )
             if scenario == "claim":
-                check("claim: rejected before dispatch (0 steps / 0 actions)", wb["steps"] == [] and wb["executor_actions"] == [])
-            check(f"{scenario}: Workbench phase trace has events", len(wb["trace"]["events"]) > 0 and "agent-trace" in payload["artifacts"]["agent_trace"]["filename"])
+                check(
+                    "claim: rejected before dispatch (0 steps / 0 actions)",
+                    wb["steps"] == [] and wb["executor_actions"] == [],
+                )
+            check(
+                f"{scenario}: Workbench phase trace has events",
+                len(wb["trace"]["events"]) > 0 and "agent-trace" in payload["artifacts"]["agent_trace"]["filename"],
+            )
             rt = payload["runtime"]
             states = [item["state"] for item in rt["results"]]
-            check(f"{scenario}: det C++ runtime results", rt["ok"] is True and states == expected["runtime"], f"states={states}")
+            check(
+                f"{scenario}: det C++ runtime results",
+                rt["ok"] is True and states == expected["runtime"],
+                f"states={states}",
+            )
             tr = payload["robotrace"]
             check(
                 f"{scenario}: RoboTrace CLI parsed trace",
@@ -201,25 +227,60 @@ def main() -> int:
                 and isinstance(tr["trace"].get("traceEvents"), list),
                 f"stats={tr.get('stats')}",
             )
-            check(f"{scenario}: run_id shared by Workbench and profile", wb["run_id"] == payload["run_id"] and wb["run_id"] in payload["artifacts"]["agent_trace"]["filename"])
+            check(
+                f"{scenario}: run_id shared by Workbench and profile",
+                wb["run_id"] == payload["run_id"] and wb["run_id"] in payload["artifacts"]["agent_trace"]["filename"],
+            )
             for artifact in ("workbench_report", "agent_trace", "det_runtime", "robotrace_report", "perfetto"):
-                check(f"{scenario}: artifact {artifact}", isinstance(payload["artifacts"].get(artifact, {}).get("text"), str))
-            check(f"{scenario}: raw commands return code", all(item["returncode"] == 0 for item in payload["commands"]) and len(payload["commands"]) == 2)
+                check(
+                    f"{scenario}: artifact {artifact}",
+                    isinstance(payload["artifacts"].get(artifact, {}).get("text"), str),
+                )
+            check(
+                f"{scenario}: raw commands return code",
+                all(item["returncode"] == 0 for item in payload["commands"]) and len(payload["commands"]) == 2,
+            )
             if scenario == "table":
-                check("table: det runtime received grasp/place", [e["kind"] for e in rt["events"]] == ["Accepted", "Started", "Completed", "Accepted", "Started", "Completed"])
-                check("table: command lines trace maps RUA skills", payload["runtime"]["results"][0]["skill_id"] == serve.SKILL_IDS["grasp"] and payload["runtime"]["results"][1]["skill_id"] == serve.SKILL_IDS["place"])
-                check("table: agent trace NDJSON matches trace events", payload["artifacts"]["agent_trace"]["text"].strip().count("\n") + 1 == len(wb["trace"]["events"]))
+                check(
+                    "table: det runtime received grasp/place",
+                    [e["kind"] for e in rt["events"]]
+                    == ["Accepted", "Started", "Completed", "Accepted", "Started", "Completed"],
+                )
+                check(
+                    "table: command lines trace maps RUA skills",
+                    payload["runtime"]["results"][0]["skill_id"] == serve.SKILL_IDS["grasp"]
+                    and payload["runtime"]["results"][1]["skill_id"] == serve.SKILL_IDS["place"],
+                )
+                check(
+                    "table: agent trace NDJSON matches trace events",
+                    payload["artifacts"]["agent_trace"]["text"].strip().count("\n") + 1 == len(wb["trace"]["events"]),
+                )
 
         code, payload = post_json(base, "/api/runtime/run", {"scenario": "cua-rua"})
         check("POST /api/runtime/run -> 200 ok", code == 200 and payload.get("ok") is True, str(payload)[:300])
         states = [(item["request_id"], item["state"], item["cancel_cause"]) for item in payload.get("results", [])]
-        check("CUA/RUA runtime final states", states == [(1, "Completed", "None"), (2, "Canceled", "User"), (3, "Completed", "None")], str(states))
+        check(
+            "CUA/RUA runtime final states",
+            states == [(1, "Completed", "None"), (2, "Canceled", "User"), (3, "Completed", "None")],
+            str(states),
+        )
         kinds = [event["kind"] for event in payload.get("events", [])]
-        check("CUA/RUA runtime includes duplicate/cancel-confirmation events", all(kind in kinds for kind in ("RejectedDuplicate", "CancelRequested", "CancelDelivered", "Canceled")), str(kinds))
-        check("CUA/RUA runtime artifact is JSONL", len([line for line in payload["artifacts"]["det_runtime"]["text"].splitlines() if line.strip()]) == len(payload.get("responses", [])))
+        check(
+            "CUA/RUA runtime includes duplicate/cancel-confirmation events",
+            all(kind in kinds for kind in ("RejectedDuplicate", "CancelRequested", "CancelDelivered", "Canceled")),
+            str(kinds),
+        )
+        check(
+            "CUA/RUA runtime artifact is JSONL",
+            len([line for line in payload["artifacts"]["det_runtime"]["text"].splitlines() if line.strip()])
+            == len(payload.get("responses", [])),
+        )
 
         code, error_payload = post_json(base, "/api/run", {"scenario": "no-such"})
-        check("unknown scenario -> 400 structured error", code == 400 and error_payload.get("ok") is False and "error" in error_payload)
+        check(
+            "unknown scenario -> 400 structured error",
+            code == 400 and error_payload.get("ok") is False and "error" in error_payload,
+        )
         code, _ = post_json(base, "/api/nope", {})
         check("unknown POST -> 404", code == 404)
 

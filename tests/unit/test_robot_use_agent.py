@@ -158,9 +158,7 @@ class ThreeEnvironmentTests(unittest.TestCase):
         # Already in the tray -> independent verification completes it, no model call, no dispatch.
         tray_world = FakeWorld("tray")
         tray_provider = ScriptedProvider(_tabletop_policy)
-        tray_report = _agent(tray_provider, tray_world).run(
-            goal=GOAL, target_id=TARGET, destination_id=DESTINATION
-        )
+        tray_report = _agent(tray_provider, tray_world).run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION)
         self.assertEqual(tray_report.outcome, RuaOutcome.VERIFIED_COMPLETE)
         self.assertTrue(tray_report.completed)
         self.assertEqual((tray_report.decisions, tray_report.tool_calls), (0, 0))
@@ -260,57 +258,70 @@ class FailClosedTests(unittest.TestCase):
         R = RuaReasonCode
         cases = (
             (
-                "unknown tool", "table",
+                "unknown tool",
+                "table",
                 {"action_type": "teleport", "target_id": TARGET, "parameters": {}},
                 R.UNKNOWN_TOOL,
             ),
             (
-                "unknown field", "table",
+                "unknown field",
+                "table",
                 {"action_type": "grasp", "target_id": TARGET, "parameters": {}, "note": "please"},
                 R.PROPOSAL_FIELDS_FORBIDDEN,
             ),
             ("non-object", "table", ["grasp", TARGET], R.PROPOSAL_MALFORMED),
             ("missing target", "table", {"action_type": "grasp", "parameters": {}}, R.REGISTRY_DENIED),
             (
-                "extra parameter", "table",
+                "extra parameter",
+                "table",
                 {"action_type": "grasp", "target_id": TARGET, "parameters": {"joint_positions": [0, 0, 0]}},
                 R.REGISTRY_DENIED,
             ),
             (
-                "forged place metadata", "gripper",
-                {"action_type": "place", "target_id": TARGET, "parameters": {
-                    "destination_id": DESTINATION, "policy_version": "spoofed"}},
+                "forged place metadata",
+                "gripper",
+                {
+                    "action_type": "place",
+                    "target_id": TARGET,
+                    "parameters": {"destination_id": DESTINATION, "policy_version": "spoofed"},
+                },
                 R.PARAMETERS_NOT_ALLOWED,
             ),
             (
-                "destination outside goal", "gripper",
+                "destination outside goal",
+                "gripper",
                 {"action_type": "place", "target_id": TARGET, "parameters": {"destination_id": "kitchen_shelf"}},
                 R.DESTINATION_NOT_ALLOWED,
             ),
             ("stop tool", "table", {"action_type": "stop", "parameters": {"reason": "done"}}, R.TOOL_NOT_ALLOWED),
             ("navigate tool", "table", {"action_type": "navigate", "target_id": "kitchen"}, R.TOOL_NOT_ALLOWED),
             (
-                "grasp while unseen", None,
+                "grasp while unseen",
+                None,
                 {"action_type": "grasp", "target_id": TARGET, "parameters": {}},
                 R.PRECONDITION_FAILED,
             ),
             (
-                "wrong target", "table",
+                "wrong target",
+                "table",
                 {"action_type": "grasp", "target_id": "blue_block", "parameters": {}},
                 R.PRECONDITION_FAILED,
             ),
             (
-                "observe another target", "table",
+                "observe another target",
+                "table",
                 {"action_type": "observe", "target_id": "blue_block", "parameters": {}},
                 R.PRECONDITION_FAILED,
             ),
             (
-                "place before grasp", "table",
+                "place before grasp",
+                "table",
                 {"action_type": "place", "target_id": TARGET, "parameters": {"destination_id": DESTINATION}},
                 R.PRECONDITION_FAILED,
             ),
             (
-                "grasp while already held", "gripper",
+                "grasp while already held",
+                "gripper",
                 {"action_type": "grasp", "target_id": TARGET, "parameters": {}},
                 R.PRECONDITION_FAILED,
             ),
@@ -337,9 +348,9 @@ class FailClosedTests(unittest.TestCase):
         for proposal in cases:
             with self.subTest(proposal=proposal):
                 world = FakeWorld("table")
-                report = _agent(
-                    ScriptedProvider(lambda context, proposal=proposal: proposal), world
-                ).run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION)
+                report = _agent(ScriptedProvider(lambda context, proposal=proposal: proposal), world).run(
+                    goal=GOAL, target_id=TARGET, destination_id=DESTINATION
+                )
                 self.assertEqual(report.outcome, RuaOutcome.REJECTED)
                 self.assertIn(
                     report.reason_code,
@@ -388,6 +399,7 @@ class FailClosedTests(unittest.TestCase):
         )
         for observation in invalid:
             with self.subTest(observation=observation):
+
                 class InvalidObserver(FakeWorld):
                     def observe(self, target_id, observation=observation):
                         if isinstance(observation, Exception):
@@ -406,9 +418,7 @@ class FailClosedTests(unittest.TestCase):
 
     def test_low_confidence_observation_blocks_physical_actions(self):
         world = FakeWorld("table", confidence=0.4)
-        provider = ScriptedProvider(
-            lambda context: {"action_type": "grasp", "target_id": TARGET, "parameters": {}}
-        )
+        provider = ScriptedProvider(lambda context: {"action_type": "grasp", "target_id": TARGET, "parameters": {}})
         report = _agent(provider, world).run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION)
         self.assertEqual((report.outcome, report.reason_code), (RuaOutcome.REJECTED, RuaReasonCode.PRECONDITION_FAILED))
         self.assertEqual(world.actions, [])
@@ -416,9 +426,9 @@ class FailClosedTests(unittest.TestCase):
 
     def test_missing_policy_config_denies_before_dispatch(self):
         world = FakeWorld("table")
-        report = _agent(
-            ScriptedProvider(_tabletop_policy), world, policy=PolicyValidator(ToolRegistry())
-        ).run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION)
+        report = _agent(ScriptedProvider(_tabletop_policy), world, policy=PolicyValidator(ToolRegistry())).run(
+            goal=GOAL, target_id=TARGET, destination_id=DESTINATION
+        )
         self.assertEqual((report.outcome, report.reason_code), (RuaOutcome.REJECTED, RuaReasonCode.POLICY_DENIED))
         self.assertEqual((world.actions, report.tool_calls, report.steps), ([], 0, ()))
 
@@ -446,9 +456,7 @@ class FailClosedTests(unittest.TestCase):
 class BoundTests(unittest.TestCase):
     def test_repeated_ineffective_action_is_stopped_after_one_dispatch(self):
         world = FakeWorld("table", moves=False)
-        provider = ScriptedProvider(
-            lambda context: {"action_type": "grasp", "target_id": TARGET, "parameters": {}}
-        )
+        provider = ScriptedProvider(lambda context: {"action_type": "grasp", "target_id": TARGET, "parameters": {}})
         report = _agent(provider, world).run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION)
         self.assertEqual(report.outcome, RuaOutcome.NO_PROGRESS)
         self.assertEqual(report.reason_code, RuaReasonCode.REPEATED_INEFFECTIVE_ACTION)
@@ -513,7 +521,9 @@ class BoundTests(unittest.TestCase):
         # Same instance, no trace sink, different run_id: must re-dispatch, not duplicate_action.
         second = agent.run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION, run_id="run-b")
         self.assertEqual(second.outcome, RuaOutcome.VERIFIED_COMPLETE)
-        self.assertEqual([action.action_type for action in world.actions], [ActionType.GRASP, ActionType.GRASP, ActionType.PLACE])
+        self.assertEqual(
+            [action.action_type for action in world.actions], [ActionType.GRASP, ActionType.GRASP, ActionType.PLACE]
+        )
         self.assertIn("run-a:decision-1", first.steps[0].action.action_id)
         self.assertIn("run-b:decision-1", second.steps[0].action.action_id)
         self.assertNotEqual(first.steps[0].action.action_id, second.steps[0].action.action_id)
@@ -738,9 +748,9 @@ class AgentPhaseTraceTests(unittest.TestCase):
         )
 
         already_done = AgentTraceRecorder()
-        report = _agent(
-            ScriptedProvider(_tabletop_policy), FakeWorld(DESTINATION), trace_sink=already_done
-        ).run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION, run_id="run-tray")
+        report = _agent(ScriptedProvider(_tabletop_policy), FakeWorld(DESTINATION), trace_sink=already_done).run(
+            goal=GOAL, target_id=TARGET, destination_id=DESTINATION, run_id="run-tray"
+        )
         self.assertEqual(report.outcome, RuaOutcome.VERIFIED_COMPLETE)
         self.assertEqual((report.decisions, report.tool_calls), (0, 0))
         self.assertEqual(

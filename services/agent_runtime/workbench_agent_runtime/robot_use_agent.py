@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from pydantic import ValidationError
 from workbench_contracts import (
@@ -43,9 +43,7 @@ if TYPE_CHECKING:
     from .local_model import ToolProposalProvider
 
 RUA_LOOP_VERSION = "robot-use-agent-v1"
-DEFAULT_ALLOWED_TOOLS: frozenset[ActionType] = frozenset(
-    {ActionType.OBSERVE, ActionType.GRASP, ActionType.PLACE}
-)
+DEFAULT_ALLOWED_TOOLS: frozenset[ActionType] = frozenset({ActionType.OBSERVE, ActionType.GRASP, ActionType.PLACE})
 MAX_DECISIONS = 8
 MAX_TOOL_CALLS = 6
 MIN_CONFIDENCE = 0.8
@@ -191,10 +189,7 @@ class RuaReport:
 
     @property
     def completed(self) -> bool:
-        return (
-            self.outcome is RuaOutcome.VERIFIED_COMPLETE
-            and self.verification_status is VerificationStatus.CONFIRMED
-        )
+        return self.outcome is RuaOutcome.VERIFIED_COMPLETE and self.verification_status is VerificationStatus.CONFIRMED
 
 
 def verify_at_destination(
@@ -240,9 +235,7 @@ def parse_tool_proposal(raw: object, *, action_id: str) -> SemanticAction:
         raise ProposalRejected(RuaReasonCode.PROPOSAL_MALFORMED, "target_id must be null or a non-blank string")
     raw_parameters = raw.get("parameters", {})
     if not isinstance(raw_parameters, Mapping) or any(not isinstance(key, str) for key in raw_parameters):
-        raise ProposalRejected(
-            RuaReasonCode.PROPOSAL_MALFORMED, "parameters must be an object with string keys"
-        )
+        raise ProposalRejected(RuaReasonCode.PROPOSAL_MALFORMED, "parameters must be an object with string keys")
     try:
         return SemanticAction(
             action_id=action_id,
@@ -389,14 +382,19 @@ class RobotUseAgent:
         current_step_id = "observe-1"
         current_trace_action = "none"
         current_observation_id = "observation-1"
-        with self._trace_phase(
-            trace_run_id, current_step_id, current_trace_action, current_observation_id, "observe"
-        ):
+        with self._trace_phase(trace_run_id, current_step_id, current_trace_action, current_observation_id, "observe"):
             observation, failure = self._observe(target_id)
         if failure is not None:
             return self._report(
-                task_id, RuaOutcome.REJECTED, failure[0], failure[1],
-                decisions, tool_calls, steps, None, status,
+                task_id,
+                RuaOutcome.REJECTED,
+                failure[0],
+                failure[1],
+                decisions,
+                tool_calls,
+                steps,
+                None,
+                status,
             )
 
         while True:
@@ -411,21 +409,39 @@ class RobotUseAgent:
                 )
             if status is VerificationStatus.CONFIRMED:
                 return self._report(
-                    task_id, RuaOutcome.VERIFIED_COMPLETE, RuaReasonCode.GOAL_VERIFIED,
+                    task_id,
+                    RuaOutcome.VERIFIED_COMPLETE,
+                    RuaReasonCode.GOAL_VERIFIED,
                     f"independent observation confirms '{target_id}' at '{destination_id}'",
-                    decisions, tool_calls, steps, observation, status,
+                    decisions,
+                    tool_calls,
+                    steps,
+                    observation,
+                    status,
                 )
             if decisions >= self._max_decisions:
                 return self._report(
-                    task_id, RuaOutcome.BUDGET_EXHAUSTED, RuaReasonCode.DECISION_BUDGET_EXHAUSTED,
+                    task_id,
+                    RuaOutcome.BUDGET_EXHAUSTED,
+                    RuaReasonCode.DECISION_BUDGET_EXHAUSTED,
                     f"decision budget of {self._max_decisions} exhausted",
-                    decisions, tool_calls, steps, observation, status,
+                    decisions,
+                    tool_calls,
+                    steps,
+                    observation,
+                    status,
                 )
             if tool_calls >= self._max_tool_calls:
                 return self._report(
-                    task_id, RuaOutcome.BUDGET_EXHAUSTED, RuaReasonCode.TOOL_CALL_BUDGET_EXHAUSTED,
+                    task_id,
+                    RuaOutcome.BUDGET_EXHAUSTED,
+                    RuaReasonCode.TOOL_CALL_BUDGET_EXHAUSTED,
                     f"tool-call budget of {self._max_tool_calls} exhausted",
-                    decisions, tool_calls, steps, observation, status,
+                    decisions,
+                    tool_calls,
+                    steps,
+                    observation,
+                    status,
                 )
             legal_tools = _legal_tools_for_observation(
                 self._allowed_tools, observation, destination_id, self._min_confidence
@@ -435,7 +451,11 @@ class RobotUseAgent:
                     task_id,
                     RuaReasonCode.PRECONDITION_FAILED,
                     "no allowed tool is legal for the current observation",
-                    decisions, tool_calls, steps, observation, status,
+                    decisions,
+                    tool_calls,
+                    steps,
+                    observation,
+                    status,
                 )
             context = {
                 "loop_version": RUA_LOOP_VERSION,
@@ -461,27 +481,35 @@ class RobotUseAgent:
             decision_step_id = f"decision-{decisions}"
 
             try:
-                with self._trace_phase(
-                    trace_run_id, decision_step_id, trace_action_id, current_observation_id, "plan"
-                ):
+                with self._trace_phase(trace_run_id, decision_step_id, trace_action_id, current_observation_id, "plan"):
                     raw = self._provider.propose_tool(context)
             except Exception as error:  # noqa: BLE001 - a broken provider must fail closed
                 return self._rejected(
-                    task_id, RuaReasonCode.PROVIDER_ERROR, f"provider failed: {type(error).__name__}",
-                    decisions, tool_calls, steps, observation, status,
+                    task_id,
+                    RuaReasonCode.PROVIDER_ERROR,
+                    f"provider failed: {type(error).__name__}",
+                    decisions,
+                    tool_calls,
+                    steps,
+                    observation,
+                    status,
                 )
 
             # Validation can fail closed at several gates.  All of them belong
             # to the same "validate" phase and none may dispatch the executor.
-            with self._trace_phase(
-                trace_run_id, decision_step_id, trace_action_id, current_observation_id, "validate"
-            ):
+            with self._trace_phase(trace_run_id, decision_step_id, trace_action_id, current_observation_id, "validate"):
                 try:
                     action = parse_tool_proposal(raw, action_id=action_id)
                 except ProposalRejected as error:
                     return self._rejected(
-                        task_id, error.reason_code, error.detail,
-                        decisions, tool_calls, steps, observation, status,
+                        task_id,
+                        error.reason_code,
+                        error.detail,
+                        decisions,
+                        tool_calls,
+                        steps,
+                        observation,
+                        status,
                     )
                 if action.action_type not in self._allowed_tools:
                     return self._rejected(
@@ -489,14 +517,24 @@ class RobotUseAgent:
                         RuaReasonCode.TOOL_NOT_ALLOWED,
                         f"'{action.action_type.value}' is not in allowed_tools "
                         f"{sorted(tool.value for tool in self._allowed_tools)}",
-                        decisions, tool_calls, steps, observation, status,
+                        decisions,
+                        tool_calls,
+                        steps,
+                        observation,
+                        status,
                     )
                 validation = self._registry.validate(action)
                 if not validation.is_valid:
                     detail = "; ".join(f"{error.field}: {error.message}" for error in validation.errors)
                     return self._rejected(
-                        task_id, RuaReasonCode.REGISTRY_DENIED, detail,
-                        decisions, tool_calls, steps, observation, status,
+                        task_id,
+                        RuaReasonCode.REGISTRY_DENIED,
+                        detail,
+                        decisions,
+                        tool_calls,
+                        steps,
+                        observation,
+                        status,
                     )
                 forbidden_params = sorted(set(action.parameters) - _MODEL_PARAMETERS[action.action_type])
                 if forbidden_params:
@@ -504,22 +542,38 @@ class RobotUseAgent:
                         task_id,
                         RuaReasonCode.PARAMETERS_NOT_ALLOWED,
                         f"model may not set parameters {forbidden_params} for '{action.action_type.value}'",
-                        decisions, tool_calls, steps, observation, status,
+                        decisions,
+                        tool_calls,
+                        steps,
+                        observation,
+                        status,
                     )
                 precondition = _precondition_failure(
                     action, observation, target_id, destination_id, self._min_confidence
                 )
                 if precondition is not None:
                     return self._rejected(
-                        task_id, precondition[0], precondition[1],
-                        decisions, tool_calls, steps, observation, status,
+                        task_id,
+                        precondition[0],
+                        precondition[1],
+                        decisions,
+                        tool_calls,
+                        steps,
+                        observation,
+                        status,
                     )
                 signature = _action_signature(action)
                 if signature == last_ineffective:
                     return self._report(
-                        task_id, RuaOutcome.NO_PROGRESS, RuaReasonCode.REPEATED_INEFFECTIVE_ACTION,
+                        task_id,
+                        RuaOutcome.NO_PROGRESS,
+                        RuaReasonCode.REPEATED_INEFFECTIVE_ACTION,
                         f"model repeated '{action.action_type.value}' after it left the observation unchanged",
-                        decisions, tool_calls, steps, observation, status,
+                        decisions,
+                        tool_calls,
+                        steps,
+                        observation,
+                        status,
                     )
 
                 graph = TaskGraph(
@@ -540,9 +594,15 @@ class RobotUseAgent:
                             policy_detail = f"confirmation port failed: {type(error).__name__}"
                     if not granted:
                         return self._report(
-                            task_id, RuaOutcome.CONFIRMATION_REQUIRED, RuaReasonCode.CONFIRMATION_REQUIRED,
+                            task_id,
+                            RuaOutcome.CONFIRMATION_REQUIRED,
+                            RuaReasonCode.CONFIRMATION_REQUIRED,
                             f"{policy_detail}; exact-action confirmation was not granted",
-                            decisions, tool_calls, steps, observation, status,
+                            decisions,
+                            tool_calls,
+                            steps,
+                            observation,
+                            status,
                         )
                     confirmed = frozenset({action.action_id})
                     outcome, policy_detail = _policy_outcome(
@@ -550,8 +610,14 @@ class RobotUseAgent:
                     )
                 if outcome is not PolicyOutcome.ALLOW:
                     return self._rejected(
-                        task_id, RuaReasonCode.POLICY_DENIED, policy_detail,
-                        decisions, tool_calls, steps, observation, status,
+                        task_id,
+                        RuaReasonCode.POLICY_DENIED,
+                        policy_detail,
+                        decisions,
+                        tool_calls,
+                        steps,
+                        observation,
+                        status,
                     )
 
             tool_calls += 1
@@ -571,8 +637,14 @@ class RobotUseAgent:
                     else RuaReasonCode.EXECUTION_REFUSED
                 )
                 return self._rejected(
-                    task_id, reason, f"execution controller refused dispatch: {execution.reason_code.value}",
-                    decisions, tool_calls, steps, observation, status,
+                    task_id,
+                    reason,
+                    f"execution controller refused dispatch: {execution.reason_code.value}",
+                    decisions,
+                    tool_calls,
+                    steps,
+                    observation,
+                    status,
                 )
             succeeded = execution.terminal_state is ExecutionState.SUCCEEDED
             observation_number += 1
@@ -592,21 +664,24 @@ class RobotUseAgent:
             )
             if failure is not None:
                 return self._report(
-                    task_id, RuaOutcome.REJECTED, failure[0], failure[1],
-                    decisions, tool_calls, steps, observation, status,
+                    task_id,
+                    RuaOutcome.REJECTED,
+                    failure[0],
+                    failure[1],
+                    decisions,
+                    tool_calls,
+                    steps,
+                    observation,
+                    status,
                 )
-            unchanged = _fingerprint(after, self._min_confidence) == _fingerprint(
-                observation, self._min_confidence
-            )
+            unchanged = _fingerprint(after, self._min_confidence) == _fingerprint(observation, self._min_confidence)
             last_ineffective = signature if unchanged else None
             observation = after
             current_step_id = post_step_id
             current_trace_action = "none"
             current_observation_id = post_observation_id
 
-    def _observe(
-        self, target_id: str
-    ) -> tuple[EnvironmentObservation | None, tuple[RuaReasonCode, str] | None]:
+    def _observe(self, target_id: str) -> tuple[EnvironmentObservation | None, tuple[RuaReasonCode, str] | None]:
         try:
             observation = self._observer.observe(target_id)
         except Exception as error:  # noqa: BLE001 - a broken observer must fail closed
@@ -646,8 +721,15 @@ class RobotUseAgent:
         status: VerificationStatus,
     ) -> RuaReport:
         return RobotUseAgent._report(
-            task_id, RuaOutcome.REJECTED, reason_code, detail,
-            decisions, tool_calls, steps, observation, status,
+            task_id,
+            RuaOutcome.REJECTED,
+            reason_code,
+            detail,
+            decisions,
+            tool_calls,
+            steps,
+            observation,
+            status,
         )
 
     @staticmethod
@@ -732,7 +814,9 @@ class RobotUseAgent:
             adapter_finished_ns = int(span["adapter_finished_ns"])
             if exec_start_ns <= started_ns <= adapter_started_ns <= adapter_finished_ns <= exec_end_ns:
                 self._emit_phase(run_id, step_id, action_id, observation_id, "dispatch", started_ns, adapter_started_ns)
-                self._emit_phase(run_id, step_id, action_id, observation_id, "execute", adapter_started_ns, adapter_finished_ns)
+                self._emit_phase(
+                    run_id, step_id, action_id, observation_id, "execute", adapter_started_ns, adapter_finished_ns
+                )
                 return execution
         self._emit_phase(run_id, step_id, action_id, observation_id, "execute", exec_start_ns, exec_end_ns)
         return execution
