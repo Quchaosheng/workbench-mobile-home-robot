@@ -8,8 +8,10 @@ sides (Workbench report + det runtime state):
 | fault                         | Workbench            | det runtime                       |
 |-------------------------------|----------------------|-----------------------------------|
 | inner grasp fails once        | grasp step failed    | result Failed code 1              |
-| slow inner (timeout, no ack)  | step timed_out       | no terminal result (CancelRequested) |
-| slow inner (timeout, acked)   | step cancelled       | Expired/Deadline code 1           |
+| slow inner finishes in grace  | steps succeeded      | result Completed, cancel_cause Deadline (late) |
+| slow inner still running     | step timed_out       | no terminal result (CancelRequested) |
+| inner returns canceled        | step cancelled       | Expired/Deadline code 1           |
+| inner raises in grace         | step failed (adapter_exception) | Failed code 2          |
 | runner rejects SUBMIT         | not verified         | inner adapter never called        |
 | provider invalid tool         | rejected, 0 steps    | 0 requests                        |
 | model claims completion       | rejected, 0 steps    | 0 requests                        |
@@ -49,6 +51,8 @@ def run_fault(
     timeout_ns: int | None = None,
     confirm_s: float = 0.05,
     runner: str | None = None,
+    mode: str = "grab",
+    fail_once: tuple[str, ...] = (),
 ):
     from workbench_agent_runtime import RobotUseAgent
     from workbench_agent_runtime.policy_validator import PolicyValidator
@@ -59,9 +63,27 @@ def run_fault(
         def dispatch(self, action):
             if delay:
                 time.sleep(delay)
+            if mode == "raise":
+                raise RuntimeError("simulated executor fault")
+            if mode == "canceled":
+                from workbench_contracts import ActionOutcome, ActionResult, DeviceState, DispatchState
+
+                self.actions.append(action.action_type.value)
+                stamp = serve._iso_now()
+                return ActionResult(
+                    result_id=f"result-{action.action_id}",
+                    action_id=action.action_id,
+                    run_id=self.run_id,
+                    outcome=ActionOutcome.CANCELED,
+                    dispatch_state=DispatchState.SENT,
+                    device_state=DeviceState.STOPPED,
+                    started_at=stamp,
+                    ended_at=stamp,
+                    evidence_refs=["fault-world:cooperative-cancel"],
+                )
             return super().dispatch(action)
 
-    world = World("fault-run", serve.SCENARIOS[scenario]["initial_location"])
+    world = World("fault-run", serve.SCENARIOS[scenario]["initial_location"], fail_once=fail_once)
     gate = (
         SkillRuntimeGate(
             world,
@@ -150,21 +172,112 @@ def main() -> int:
         (results, kinds),
     )
     check("timeout unconfirmed: no REPORT sent", not any(c.startswith("REPORT ") for c in gate.commands), gate.commands)
+    # The action keeps running after the gate returned. It must not be reported
+    # retroactively: Workbench stays unconfirmed and det stays CancelRequested.
+    time.sleep(0.35)
+    check(
+        "timeout unconfirmed: late finish moves the object but sends no REPORT",
+        "grasp" in world.actions and not any(c.startswith("REPORT ") for c in gate.commands),
+        (world.actions, gate.commands),
+    )
+    check(
+        "timeout unconfirmed: still no terminal runtime result after late finish",
+        gate.responses[-1]["results"] == [] and gate.spans == [],
+        (gate.responses[-1]["results"], gate.spans),
+    )
 
-    # 3) timeout with confirmation within grace period: Expired(Deadline) + Workbench cancelled.
+    # 3) deadline hits, CANCEL is sent, and the inner action ends during the grace
+    #    wait. The gate must report what the adapter actually did: a completion
+    #    stays Completed (flagged late), never CANCELED / Expired.
     report, world, gate, results = run_fault("table", delay=0.15, timeout_ns=100_000_000, confirm_s=0.4)
     kinds = [e["kind"] for e in gate.events()]
+    deadlines = {int(c.split()[1]): int(c.split()[3]) for c in gate.commands if c.startswith("SUBMIT ")}
     check(
-        "timeout confirmed: runtime Expired/Deadline",
-        all((r["state"], r["cancel_cause"], r["result_code"]) == ("Expired", "Deadline", 1) for r in results)
-        and results != [],
+        "late completion: runtime Completed, not Expired",
+        [(r["request_id"], r["state"], r["result_code"]) for r in results]
+        == [(1, "Completed", 0), (2, "Completed", 0)],
         results,
     )
     check(
-        "timeout confirmed: Workbench cancelled",
-        any(st.execution_state == "cancelled" for st in report.steps)
-        and kinds[:5] == ["Accepted", "Started", "CancelRequested", "CancelDelivered", "Expired"],
-        (kinds, [(st.execution_state, st.detail) for st in report.steps]),
+        "late completion: cancel requested before completion won, finished after deadline",
+        kinds[:5] == ["Accepted", "Started", "CancelRequested", "CancelDelivered", "Completed"]
+        and all(r["cancel_cause"] == "Deadline" and r["finished_ns"] >= deadlines[r["request_id"]] for r in results),
+        (kinds, results, deadlines),
+    )
+    check(
+        "late completion: REPORT COMPLETED sent, never REPORT CANCELED",
+        [c.split()[1:3] for c in gate.commands if c.startswith("REPORT ")] == [["1", "COMPLETED"], ["2", "COMPLETED"]],
+        gate.commands,
+    )
+    check(
+        "late completion: Workbench steps succeeded and world agrees",
+        world.location == serve.DESTINATION
+        and world.actions == ["grasp", "place"]
+        and report.outcome.value == "verified_complete"
+        and all(st.execution_state == "succeeded" for st in report.steps),
+        (world.location, world.actions, report.outcome.value, [(st.execution_state, st.detail) for st in report.steps]),
+    )
+    check(
+        "late completion: spans flagged late with real adapter finish time",
+        len(gate.spans) == 2
+        and all(s["late"] is True and s["adapter_finished_ns"] >= deadlines[int(s["request_id"])] for s in gate.spans),
+        gate.spans,
+    )
+
+    # 3b) late failure during grace: actual ActionResult FAILED -> REPORT FAILED, runtime Failed.
+    report, world, gate, results = run_fault(
+        "table", delay=0.15, timeout_ns=100_000_000, confirm_s=0.4, fail_once=("grasp",)
+    )
+    check(
+        "late failure: runtime Failed code 1, Workbench failed",
+        [(r["state"], r["result_code"]) for r in results][:1] == [("Failed", 1)]
+        and all(st.execution_state == "failed" for st in report.steps)
+        and not report.completed,
+        (results, [(st.execution_state, st.detail) for st in report.steps]),
+    )
+    check(
+        "late failure: spans flagged late",
+        gate.spans != [] and all(s["late"] is True for s in gate.spans),
+        gate.spans,
+    )
+
+    # 3c) inner adapter exception during grace: REPORT FAILED code 2, Workbench adapter_exception.
+    report, world, gate, results = run_fault("table", delay=0.15, timeout_ns=100_000_000, confirm_s=0.4, mode="raise")
+    check(
+        "late exception: runtime Failed code 2, Workbench failed with adapter_exception",
+        [(r["state"], r["result_code"]) for r in results][:1] == [("Failed", 2)]
+        and any(st.execution_state == "failed" and st.detail == "adapter_exception" for st in report.steps)
+        and not report.completed,
+        (results, [(st.execution_state, st.detail) for st in report.steps]),
+    )
+    check(
+        "late exception: REPORT FAILED code 2 sent",
+        any(c.startswith("REPORT ") and c.split()[1:4] == ["1", "FAILED", "2"] for c in gate.commands),
+        gate.commands,
+    )
+
+    # 3d) the inner adapter itself confirms it stopped (returns CANCELED during grace):
+    #     only then is REPORT CANCELED sent -> runtime Expired(Deadline), Workbench cancelled.
+    report, world, gate, results = run_fault(
+        "table", delay=0.15, timeout_ns=100_000_000, confirm_s=0.4, mode="canceled"
+    )
+    check(
+        "confirmed cancel: runtime Expired/Deadline code 1",
+        [(r["state"], r["cancel_cause"], r["result_code"]) for r in results][:1] == [("Expired", "Deadline", 1)],
+        results,
+    )
+    check(
+        "confirmed cancel: Workbench cancelled with action_cancelled",
+        any(st.execution_state == "cancelled" and st.detail == "action_cancelled" for st in report.steps)
+        and not report.completed,
+        [(st.execution_state, st.detail) for st in report.steps],
+    )
+    check(
+        "confirmed cancel: REPORT CANCELED code 1 sent and span late",
+        any(c.startswith("REPORT ") and c.split()[1:4] == ["1", "CANCELED", "1"] for c in gate.commands)
+        and gate.spans != []
+        and all(s["late"] is True for s in gate.spans),
+        (gate.commands, gate.spans),
     )
 
     # 4) runner refuses SUBMIT: inner adapter never called, Workbench not complete.

@@ -282,24 +282,31 @@ def main() -> int:
         gate_s.close()
         return report, elapsed, results, events, commands
 
-    # Confirmed cancellation within the grace period: CANCEL -> CancelDelivered -> REPORT CANCELED -> Expired(Deadline).
+    # Deadline + cancel request, inner action ends during grace with a completion:
+    # CANCEL -> CancelDelivered -> REPORT COMPLETED -> Completed (late), Workbench succeeded.
     report, elapsed, results, events, commands = slow_run(0.16, 100_000_000, 0.3)
-    check("timeout confirmed: bounded wall time", elapsed < 0.6, elapsed)
-    check("timeout confirmed: CANCEL sent", any(c.startswith("CANCEL 1 ") for c in commands), commands)
+    check("late completion: bounded wall time", elapsed < 0.6, elapsed)
+    check("late completion: CANCEL sent", any(c.startswith("CANCEL 1 ") for c in commands), commands)
     check(
-        "timeout confirmed: exact cancel confirmation sequence",
-        events[:5] == ["Accepted", "Started", "CancelRequested", "CancelDelivered", "Expired"],
+        "late completion: exact runtime event sequence",
+        events[:5] == ["Accepted", "Started", "CancelRequested", "CancelDelivered", "Completed"],
         events,
     )
     check(
-        "timeout confirmed: runtime Expired(Deadline) with result_code 1",
-        all((r["state"], r["cancel_cause"], r["result_code"]) == ("Expired", "Deadline", 1) for r in results),
+        "late completion: runtime Completed result_code 0, cancel_cause kept as Deadline",
+        [(r["state"], r["cancel_cause"], r["result_code"]) for r in results][:1] == [("Completed", "Deadline", 0)],
         results,
     )
     check(
-        "timeout confirmed: Workbench step canceled",
-        any(st.execution_state == "cancelled" and st.detail == "action_cancelled" for st in report.steps),
+        "late completion: Workbench first step succeeded, never cancelled",
+        report.steps[0].execution_state == "succeeded" and report.steps[0].succeeded is True,
         [(st.execution_state, st.detail) for st in report.steps],
+    )
+    check(
+        "late completion: REPORT COMPLETED sent, never REPORT CANCELED",
+        any(c.split()[1:4] == ["1", "COMPLETED", "0"] for c in commands if c.startswith("REPORT "))
+        and not any(c.split()[1:3] == ["1", "CANCELED"] for c in commands if c.startswith("REPORT ")),
+        commands,
     )
 
     # Unconfirmed stop: no terminal report, runtime stays CancelRequested, Workbench records timed_out.
@@ -315,6 +322,13 @@ def main() -> int:
         "timeout unconfirmed: Workbench records timed_out",
         any(st.execution_state == "timed_out" and st.detail == "action_timed_out" for st in report.steps),
         [(st.execution_state, st.detail) for st in report.steps],
+    )
+
+    # The timed-out worker keeps running; Workbench and runtime both stay unconfirmed.
+    check(
+        "timeout unconfirmed: no completed steps, report not complete",
+        not any(st.succeeded for st in report.steps) and not report.completed,
+        ([(st.execution_state, st.detail) for st in report.steps], report.outcome.value),
     )
 
     # 5) Cross-repository chain: one Workbench run -> det runner events -> RoboTrace Perfetto,
