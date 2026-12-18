@@ -179,6 +179,60 @@ def main() -> int:
     finally:
         os.remove(fake)
 
+    # 4) Deadline + cancellation confirmation: slow inner adapter with async_dispatch.
+    import time
+
+    class SlowWorld(serve.ConsoleWorld):
+        def __init__(self, run_id: str, location: str | None, delay: float) -> None:
+            super().__init__(run_id, location)
+            self.delay = delay
+
+        def dispatch(self, action):  # noqa: ANN001
+            time.sleep(self.delay)
+            return super().dispatch(action)
+
+    def slow_run(delay: float, timeout_ns: int, confirm_s: float):
+        world_s = SlowWorld("run-slow", "table", delay)
+        gate_s = SkillRuntimeGate(
+            world_s,
+            str(serve.DET_RUNNER),
+            skill_ids=serve.SKILL_IDS,
+            timeout_ns=timeout_ns,
+            async_dispatch=True,
+            cancel_confirm_s=confirm_s,
+        )
+        reg = ToolRegistry()
+        agent_s = RobotUseAgent(
+            provider=serve.ScriptedProvider("tabletop"),
+            observer=world_s,
+            adapter=gate_s,
+            registry=reg,
+            policy_validator=PolicyValidator(reg, policy_config={"policy_version": "rua-console-v1", "high_impact_actions": frozenset()}),
+        )
+        t0 = time.monotonic()
+        report = agent_s.run(goal=serve.GOAL, target_id=serve.TARGET, destination_id=serve.DESTINATION, run_id="run-slow")
+        elapsed = time.monotonic() - t0
+        results = gate_s.responses[-1]["results"]
+        events = [e["kind"] for e in gate_s.events()]
+        commands = list(gate_s.commands)
+        gate_s.close()
+        return report, elapsed, results, events, commands
+
+    # Confirmed cancellation within the grace period: CANCEL -> CancelDelivered -> REPORT CANCELED -> Expired(Deadline).
+    report, elapsed, results, events, commands = slow_run(0.16, 100_000_000, 0.3)
+    check("timeout confirmed: bounded wall time", elapsed < 0.6, elapsed)
+    check("timeout confirmed: CANCEL sent", any(c.startswith("CANCEL 1 ") for c in commands), commands)
+    check("timeout confirmed: exact cancel confirmation sequence", events[:5] == ["Accepted", "Started", "CancelRequested", "CancelDelivered", "Expired"], events)
+    check("timeout confirmed: runtime Expired(Deadline) with result_code 1", all((r["state"], r["cancel_cause"], r["result_code"]) == ("Expired", "Deadline", 1) for r in results), results)
+    check("timeout confirmed: Workbench step canceled", any(st.execution_state == "cancelled" and st.detail == "action_cancelled" for st in report.steps), [(st.execution_state, st.detail) for st in report.steps])
+
+    # Unconfirmed stop: no terminal report, runtime stays CancelRequested, Workbench records timed_out.
+    report, elapsed, results, events, commands = slow_run(0.4, 120_000_000, 0.05)
+    check("timeout unconfirmed: bounded wall time", elapsed < 0.7, elapsed)
+    check("timeout unconfirmed: no terminal REPORT sent", not any(c.startswith("REPORT ") for c in commands), commands)
+    check("timeout unconfirmed: runtime fail-closed (no result)", results == [] and events[:4] == ["Accepted", "Started", "CancelRequested", "CancelDelivered"], (results, events))
+    check("timeout unconfirmed: Workbench records timed_out", any(st.execution_state == "timed_out" and st.detail == "action_timed_out" for st in report.steps), [(st.execution_state, st.detail) for st in report.steps])
+
     print(f"live gate: {checks} checks PASS")
     return 0
 

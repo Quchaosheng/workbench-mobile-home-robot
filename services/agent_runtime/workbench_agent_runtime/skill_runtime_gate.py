@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -52,12 +53,16 @@ class SkillRuntimeGate:
         *,
         skill_ids: dict[str, int] | None = None,
         timeout_ns: int = 5_000_000_000,
+        async_dispatch: bool = False,
+        cancel_confirm_s: float = 0.5,
     ) -> None:
         if not callable(getattr(inner, "dispatch", None)):
             raise TypeError("inner adapter must implement dispatch(action)")
         self._inner = inner
         self._skill_ids = dict(DEFAULT_SKILL_IDS if skill_ids is None else skill_ids)
         self._timeout_ns = int(timeout_ns)
+        self._cancel_confirm_s = float(cancel_confirm_s)
+        self._async = {"enabled": True} if async_dispatch else None
         self._seq = 0
         self.identities: list[dict[str, object]] = []
         self.responses: list[dict[str, Any]] = []
@@ -131,12 +136,32 @@ class SkillRuntimeGate:
             }
         )
         inner_start_ns = time.monotonic_ns()
-        try:
-            result = self._inner.dispatch(action)
-        except Exception:
-            self._command(f"REPORT {request_id} FAILED 2 {time.monotonic_ns()}")
-            raise
+        run_in_thread = self._async is not None
+        box: dict[str, object] = {}
+        worker: threading.Thread | None = None
+        if run_in_thread:
+            def _work() -> None:
+                try:
+                    box["result"] = self._inner.dispatch(action)
+                except BaseException as exc:  # noqa: BLE001 - hand back to the gate thread
+                    box["error"] = exc
+            worker = threading.Thread(target=_work, daemon=True)
+            worker.start()
+            worker.join(max((deadline_ns - time.monotonic_ns()) / 1e9, 0.0))
+            completed_in_time = not worker.is_alive()
+        else:
+            try:
+                box["result"] = self._inner.dispatch(action)
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+            completed_in_time = True
         inner_end_ns = time.monotonic_ns()
+        if not completed_in_time:
+            return self._after_timeout(action, request_id, started_at, inner_end_ns, worker)
+        if "error" in box:
+            self._command(f"REPORT {request_id} FAILED 2 {time.monotonic_ns()}")
+            raise box["error"]  # type: ignore[misc]
+        result = box.get("result")
         if not isinstance(result, ActionResult):
             self._command(f"REPORT {request_id} FAILED 3 {time.monotonic_ns()}")
             return result
@@ -166,6 +191,35 @@ class SkillRuntimeGate:
         )
         refs = [*result.evidence_refs, f"det-skill:{request_id}:{outcome}"]
         return result.model_copy(update={"evidence_refs": refs})
+
+    def _after_timeout(self, action: Any, request_id: int, started_at: str, now_ns: int, worker: threading.Thread) -> ActionResult:
+        """Runtime deadline hit while the inner adapter is still running: cancel + bounded confirmation."""
+        canceled = self._command(f"CANCEL {request_id} {time.monotonic_ns()}")
+        worker.join(self._cancel_confirm_s)
+        if not worker.is_alive():
+            outcome = "canceled"
+            state_text = "canceled"
+            action_outcome = ActionOutcome.CANCELED
+            device_state = DeviceState.STOPPED
+            self._command(f"REPORT {request_id} CANCELED 1 {time.monotonic_ns()}")
+        else:
+            # No confirmation of stop: send no terminal report (runtime stays
+            # CancelRequested, fail-closed); Workbench records a timeout.
+            outcome = "timeout"
+            state_text = "unconfirmed"
+            action_outcome = ActionOutcome.TIMEOUT
+            device_state = DeviceState.UNCONFIRMED
+        return ActionResult(
+            result_id=f"gate-timeout-{request_id}",
+            action_id=action.action_id,
+            run_id=getattr(self._inner, "run_id", "unknown"),
+            outcome=action_outcome,
+            dispatch_state=DispatchState.SENT,
+            device_state=device_state,
+            started_at=started_at,
+            ended_at=_iso_now(),
+            evidence_refs=[f"det-skill:{request_id}:{state_text}", f"cancel_status:{canceled.get('status')}"],
+        )
 
     def events(self) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
