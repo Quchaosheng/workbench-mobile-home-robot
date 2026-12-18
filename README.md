@@ -1,10 +1,12 @@
-# Workbench
+# Workbench — Robot-Use Agent Platform
 
 > **Verify before you say done.**
 >
-> An evidence-first foundation for mobile domestic robots: bounded actions,
-> replayable events, and a verifier that can say **confirmed**, **refuted**, or
-> **insufficient evidence**.
+> A Robot-Use Agent platform for mobile domestic robots: a model proposes the
+> next bounded tool call from the current observation and history, existing
+> typed-tool gates decide whether it may run, and an independent verifier decides
+> whether the task is complete. ACT/VLA policies remain optional low-level
+> executors.
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2ea44f)](LICENSE)
@@ -19,8 +21,16 @@
 **Repository/runtime:** `workbench-mobile-home-robot` (Workbench)
 
 VORA is the product brand; Workbench remains the engineering repository and
-evidence-first runtime name. The VORA mark uses an open angle and off-axis orbit
-to stay distinctive without binding the identity to one robot use case.
+evidence-first runtime name. The repository name `workbench-mobile-home-robot` is
+unchanged. The VORA mark uses an open angle and off-axis orbit to stay
+distinctive without binding the identity to one robot use case.
+
+**Positioning:** Workbench is a **Robot-Use Agent (RUA) platform** — robot-agent
+planning, execution and verification. The agent loop asks a model to propose one
+bounded tool call for the current situation, keeps `ToolRegistry` and
+`PolicyValidator` as the only gate before execution, and lets an independent
+observation plus verifier — never the model — decide completion. ACT/VLA
+strategies are kept as optional low-level policies.
 
 [简体中文](README.zh-CN.md) · [Interactive 3D view](docs/assets/premium-product-render.html)
 
@@ -35,15 +45,16 @@ Robot demos often treat “command accepted” as “task complete”. Workbench
 the proof in the loop:
 
 ```text
-goal -> bounded planner -> semantic action -> trusted executor
-                                      \-> event store -> verifier -> replay/dashboard
+goal + observation + history -> model/proposer suggests one bounded tool call
+  -> ToolRegistry -> PolicyValidator -> trusted executor -> independent observation
+  -> verifier -> confirmed / refuted / insufficient_evidence -> replay/dashboard
 ```
 
 | Layer | Responsibility |
 | --- | --- |
-| Intent | Select from a small, typed action vocabulary |
+| Intent | Propose one next tool call from the small, typed action vocabulary using observation and history |
 | Execution | Dispatch through trusted runtime code |
-| Verification | Check post-action evidence; never guess success |
+| Verification | Check independent post-action evidence; never trust the model's completion claim |
 | Replay | Rebuild the state from an append-only event stream |
 
 ### Two execution planes, one repository
@@ -90,8 +101,67 @@ python -m ruff check .
 The scripted runner writes a replayable artifact (manifest, scene, events,
 logs, metadata, and SHA-256 checksums) labelled `SCRIPTED_FIXTURE`.
 
+## Robot-Use Agent (first slice)
+
+The platform direction is **Robot-Use Agent (RUA)**: the model proposes the next
+bounded tool call from the current environment observation and bounded history,
+instead of selecting a fixed task template. The existing typed-tool stack stays
+in charge of what may run:
+
+```text
+observation + history -> model proposes one tool call (untrusted JSON)
+  -> ToolRegistry -> PolicyValidator -> ExecutionController -> executor
+  -> independent observation -> verifier -> confirmed / refuted / insufficient_evidence
+```
+
+This first vertical slice lives in
+`services/agent_runtime/workbench_agent_runtime/robot_use_agent.py` and reuses
+`SemanticAction`, `ActionType`, `ToolRegistry`, `PolicyValidator`,
+`ExecutionController` and `OllamaModelProvider`. See the
+[RUA slice note](docs/architecture/robot-use-agent.md) for the data flow,
+fail-closed rules and usage snippet.
+
+**Verified scope:** deterministic unit tests in
+`tests/unit/test_robot_use_agent.py` with a fake proposal provider, fake executor
+and fake observer, plus a local HTTP stub for the Ollama request shape. An
+optional `AgentTraceRecorder` captures phase boundaries without changing loop
+decisions. A real local Ollama smoke (`qwen3:0.6b` positive three-environment,
+`qwen2.5:0.5b` fail-closed control) ran against the fake executor/observer; see
+[the smoke record](docs/experiments/rua-ollama-smoke-2026-12-17.md). No simulator,
+hardware or general model success rate has been validated.
+
+```bash
+python -m pytest tests/unit/test_robot_use_agent.py -q
+```
+
+### Interactive entry: RUA / CUA Console
+
+[`apps/rua-console/`](apps/rua-console/README.md) is a local engineering console
+that runs the three repositories together: Workbench's Python `RobotUseAgent`
+produces a gated, independently verified action record and AgentTrace NDJSON;
+the compiled det-embodied-rt C++ `det_rt_skill_runner` handles the dispatched
+RUA skills (plus a CUA + RUA queue case with duplicate, cancel-confirmation and
+next-dispatch checks); and the compiled RoboTraceOpt `rtopt_cli --agent-events`
+parses the real trace into a report and Perfetto JSON. The page shows the
+actual responses, commands and raw artifacts, not a JavaScript reimplementation.
+The Workbench scenario uses a deterministic scripted provider and tabletop
+world, not Ollama or real robot hardware.
+
+```bash
+.venv/bin/python apps/rua-console/serve.py --port 4173   # http://127.0.0.1:4173/
+.venv/bin/python apps/rua-console/verify.py              # 89 API/artifact/static checks
+```
+
+Start with the repo `.venv` (Python 3.12 + pydantic); build det-embodied-rt and
+RoboTraceOpt first (`bash build.sh` in each sibling repository). See the console README for the exact
+setup and boundaries.
+
+![RUA / CUA Console](apps/rua-console/screenshots/01-desktop-table.png)
+
 ## What is included
 
+- First Robot-Use Agent slice: observation- and history-conditioned tool proposals gated by `ToolRegistry`, `PolicyValidator`, and an independent verifier (fake-port unit tests plus a local real-Ollama smoke with fake executor/observer).
+- RUA / CUA live console: real Workbench loop + det C++ SkillRuntime runner + RoboTrace CLI report, raw artifacts and archived evidence in `apps/rua-console/`.
 - Evidence-first verification with `confirmed`, `refuted`, and `insufficient_evidence`.
 - Strict JSON schemas and matching Pydantic contracts.
 - Append-only SQLite event storage with integrity-checked replay.
@@ -156,12 +226,15 @@ for deployment and security requirements.
 
 The offline runtime and software boundaries are tested. End-to-end Gazebo worlds,
 real perception, semantic motion execution, and physical hardware evidence are
-not yet release claims. See [`docs/architecture/`](docs/architecture/) and
+not yet release claims. The Robot-Use Agent slice is verified with deterministic
+unit tests plus a local real-Ollama smoke whose executor/observer were still
+deterministic fakes; no real robot run or general model success rate is claimed. See [`docs/architecture/`](docs/architecture/) and
 [`sim/README.md`](sim/README.md) for the current evidence boundary.
 
 ## Documentation
 
 - [User guide](docs/user-guide/index.md)
+- [Robot-Use Agent slice](docs/architecture/robot-use-agent.md)
 - [Product evidence layer](docs/product/README.md)
 - [System architecture](docs/architecture/system.md)
 - [Simulation boundary](sim/README.md)

@@ -1,0 +1,61 @@
+{
+  "issue": "rua-first-slice-2026-12-17",
+  "human_owner": "Quchaosheng",
+  "objective": "Ship the first minimal Robot-Use Agent vertical slice: an untrusted model proposal of one bounded SemanticAction is parsed, gated by ToolRegistry and PolicyValidator, dispatched through ExecutionController, and followed by an independent observation and verifier verdict; the model can never declare completion.",
+  "allowed_paths": [
+    "services/agent_runtime/workbench_agent_runtime/local_model.py",
+    "services/agent_runtime/workbench_agent_runtime/robot_use_agent.py",
+    "services/agent_runtime/workbench_agent_runtime/__init__.py",
+    "tests/unit/test_robot_use_agent.py",
+    "docs/architecture/robot-use-agent.md",
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "docs/task_packets/rua-first-slice.json",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/agent_runtime/workbench_agent_runtime/tool_registry.py",
+    "services/agent_runtime/workbench_agent_runtime/policy_validator.py",
+    "services/agent_runtime/workbench_agent_runtime/execution_controller.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "deterministic fake provider, fake executor and fake observer show three environments choose different bounded next steps",
+    "unknown tools, forbidden fields, extra parameters, over-privileged PLACE metadata and out-of-goal destinations are rejected before any dispatch",
+    "model completion claims and STOP proposals are rejected; only the independent observation plus verifier can end as verified_complete",
+    "history and fresh observation feedback change the next proposal",
+    "repeated ineffective actions and decision/tool-call budgets are bounded",
+    "README positioning and a concise architecture/usage doc state that only fake provider/executor/observer unit tests are verified",
+    "fault-matrix doc notes that its restart row is a policy model, not real runtime INV-07 semantics"
+  ],
+  "commands": [
+    "python -m pytest tests/unit/test_robot_use_agent.py -q",
+    "python -m pytest tests/unit/test_local_model.py tests/unit/test_tool_registry.py tests/unit/test_policy_validator.py tests/unit/test_execution_controller.py -q",
+    "python tools/scripts/check_task_packet.py docs/task_packets/rua-first-slice.json",
+    "python tests/unit/test_fault_matrix.py",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "pytest output for tests/unit/test_robot_use_agent.py",
+    "pytest output for the reused runtime unit tests",
+    "Task Packet validation passed",
+    "fault matrix ALL PASS (8 checks)"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, libs/contracts/, sim/, robot/control/ or firmware/",
+    "would need a real LLM, simulator or hardware to claim acceptance",
+    "test dependencies cannot be installed in a temporary environment"
+  ],
+  "max_iterations": 3,
+  "risks_and_fallbacks": [
+    "only a deterministic fake provider, fake executor and fake observer are verified; no real model or robot is exercised",
+    "pytest and pydantic are installed only in a temporary /tmp venv, nothing is added to the repository"
+  ]
+}

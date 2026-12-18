@@ -1,0 +1,52 @@
+{
+  "issue": "rua-phase-trace-2026-12-17",
+  "human_owner": "Quchaosheng",
+  "objective": "Add an optional, local-only phase-boundary trace recorder to RobotUseAgent so real monotonic timing around observe, plan, validate, execute and verify phases can be audited and exported as NDJSON without changing authorization, dispatch, verification or fake-port test semantics.",
+  "allowed_paths": [
+    "services/agent_runtime/workbench_agent_runtime/agent_trace.py",
+    "services/agent_runtime/workbench_agent_runtime/robot_use_agent.py",
+    "services/agent_runtime/workbench_agent_runtime/__init__.py",
+    "tests/unit/test_robot_use_agent.py",
+    "docs/architecture/robot-use-agent.md",
+    "docs/task_packets/rua-phase-trace.json"
+  ],
+  "read_only_paths": [
+    "libs/contracts/**",
+    "services/agent_runtime/workbench_agent_runtime/tool_registry.py",
+    "services/agent_runtime/workbench_agent_runtime/policy_validator.py",
+    "services/agent_runtime/workbench_agent_runtime/execution_controller.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "with no trace_sink, RobotUseAgent behavior and responses are unchanged",
+    "with a trace_sink, plan/validate/execute/observe/verify phases carry real monotonic start and end timestamps and no synthetic timing",
+    "observe steps record observe and verify only; decision steps record plan, validate and execute only; unreached phases are absent rather than padded",
+    "AgentTraceRecorder validates event shapes and writes one valid JSON object per line; rejected proposals never record an execute phase",
+    "tests use only deterministic fake provider/executor/observer, with no real LLM, simulator or hardware claim"
+  ],
+  "commands": [
+    "python -m pytest tests/unit/test_robot_use_agent.py -q",
+    "python tools/scripts/check_task_packet.py docs/task_packets/rua-phase-trace.json",
+    "python tools/scripts/check_doc_references.py",
+    "python -m ruff check services/agent_runtime/workbench_agent_runtime tests/unit/test_robot_use_agent.py"
+  ],
+  "evidence": [
+    "pytest output for tests/unit/test_robot_use_agent.py",
+    "ruff output",
+    "Task Packet validation output"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, libs/contracts/, sim/, robot/control/ or firmware/",
+    "requires a real LLM, simulator or hardware to verify timing claims"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "trace timing is local wall-clock observation only; it does not claim cross-clock alignment or causal inference",
+    "if trace hooks cannot be added without changing RobotUseAgent decisions, keep the recorder as a standalone utility and stop"
+  ]
+}

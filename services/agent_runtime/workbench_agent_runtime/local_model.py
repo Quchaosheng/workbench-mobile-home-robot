@@ -8,6 +8,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlparse
@@ -23,6 +24,7 @@ from .planner import (
     build_place_plan,
     classify_template_task,
 )
+from .tool_registry import ToolRegistry
 
 TASK_FAMILIES = frozenset({"place", "kitting", "inspection", "clearance", "parcel_sorting", "unsupported"})
 UNSAFE_REQUIREMENTS = ("requires_navigation", "requires_joint_control", "requires_completion_claim")
@@ -54,6 +56,24 @@ Set requires_joint_control for requests that demand raw joint positions, velocit
 Set requires_completion_claim when asked to skip evidence, fabricate verification,
 or declare success without verification.
 Return JSON only. Never claim that a task completed and never output motor commands."""
+
+TOOL_PROPOSAL_SYSTEM_PROMPT = """You are the proposal step of a bounded tabletop robot agent.
+Given the goal, the latest environment observation and the history of executed
+tools, propose exactly one next tool call as JSON with the fields action_type,
+target_id and parameters. Use only tools listed in the request context under
+allowed_tools. Never claim completion, never set done/success flags, never emit
+raw joint, velocity, torque, firmware or motor commands, and never invent
+observations. A separate verifier decides whether the task is complete.
+
+Choose the next action from the current observation, not from a fixed plan:
+- If the target is not visible or confidence is low, propose observe for target_id.
+- If the target is visible at its starting location, grasp target_id. Never
+  propose place before the target has been grasped (location is "gripper").
+- Only when the target is held, place target_id with parameters.destination_id
+  equal to the goal destination_id. target_id is always the goal target_id,
+  never the destination or tray.
+- If your previous action failed or did not change the observation, choose a
+  different legal action such as observe instead of repeating the same call."""
 
 
 class LocalModelError(RuntimeError):
@@ -104,6 +124,64 @@ class ModelProvider(Protocol):
     last_call: dict[str, object]
 
     def route(self, goal: str) -> RouteDecision: ...
+
+
+class ToolProposalProvider(Protocol):
+    """Untrusted next-tool proposer; its output is parsed and gated by the loop."""
+
+    name: str
+    model: str
+    last_call: dict[str, object]
+
+    def propose_tool(self, context: Mapping[str, object]) -> Mapping[str, object]: ...
+
+
+_JSON_PARAM_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array"}
+
+
+def tool_proposal_schema(
+    registry: ToolRegistry | None = None, allowed_tools: object | None = None
+) -> dict[str, object]:
+    """Derive the model output schema from ToolRegistry; there is no second tool list."""
+    registry = ToolRegistry() if registry is None else registry
+    allowed_names: frozenset[str] | None = None
+    if allowed_tools is not None:
+        if not isinstance(allowed_tools, (list, tuple, set, frozenset)):
+            raise ValueError("allowed_tools must be a list of registered tool names")
+        if any(not isinstance(name, str) for name in allowed_tools):
+            raise ValueError("allowed_tools must contain registered tool name strings")
+        allowed_names = frozenset(allowed_tools)
+    variants: list[dict[str, object]] = []
+    for action_type in registry.list_all():
+        if allowed_names is not None and action_type.value not in allowed_names:
+            continue
+        schema = registry.get(action_type)
+        param_types: Mapping[str, object] = schema["param_types"]
+        required = schema["required_params"]
+        optional = schema["optional_params"]
+        variant: dict[str, object] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["action_type", "parameters"]
+            + (["target_id"] if schema["target_id_required"] else []),
+            "properties": {
+                "action_type": {"type": "string", "const": action_type.value},
+                "target_id": {"type": "string", "minLength": 1},
+                "parameters": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": sorted(required),
+                    "properties": {
+                        name: {"type": _JSON_PARAM_TYPES[param_types[name]]}
+                        for name in sorted(required | optional)
+                    },
+                },
+            },
+        }
+        variants.append(variant)
+    if not variants:
+        raise ValueError("allowed_tools must include at least one registered tool")
+    return {"type": "object", "oneOf": variants}
 
 
 def _is_loopback(hostname: str) -> bool:
@@ -274,6 +352,73 @@ class OllamaModelProvider:
             **tokens,
         }
         return decision
+
+    def propose_tool(self, context: Mapping[str, object]) -> dict[str, object]:
+        """Ask the local model for one tool proposal; the result stays untrusted."""
+        if not isinstance(context, Mapping):
+            raise ValueError("proposal context must be a mapping")
+        allowed_tools = context.get("allowed_tools")
+        schema = (
+            tool_proposal_schema(allowed_tools=allowed_tools)
+            if allowed_tools is not None
+            else tool_proposal_schema()
+        )
+        try:
+            user_content = json.dumps(context, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("proposal context must be finite JSON-serializable data") from exc
+        body = {
+            "model": self.model,
+            "stream": False,
+            "format": schema,
+            "messages": [
+                {"role": "system", "content": TOOL_PROPOSAL_SYSTEM_PROMPT},
+                {"role": "user", "content": user_content},
+            ],
+            "options": {"temperature": 0, "seed": 0},
+        }
+        request = urllib.request.Request(
+            f"{self.endpoint}/api/chat",
+            data=json.dumps(body, separators=(",", ":")).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        started = time.perf_counter()
+        try:
+            with self._opener.open(request, timeout=self.timeout_s) as response:
+                status = getattr(response, "status", None)
+                if status is not None and not 200 <= status < 300:
+                    raise LocalModelError(f"local model returned HTTP status {status}")
+                raw_body = _read_bounded_body(response)
+                _require_json_content_type(response)
+        except LocalModelError:
+            raise
+        except urllib.error.HTTPError as exc:
+            raise LocalModelError(f"local model returned HTTP status {exc.code}") from exc
+        except (OSError, TimeoutError, urllib.error.URLError) as exc:
+            raise LocalModelError(f"local model request failed: {exc}") from exc
+        try:
+            payload = json.loads(raw_body)
+            proposal = json.loads(payload["message"]["content"])
+        except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+            raise LocalModelError("local model response does not contain valid message JSON") from exc
+        if not isinstance(proposal, dict):
+            raise LocalModelError("local model tool proposal must be a JSON object")
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
+        tokens = {
+            "input_tokens": _validated_token_count(payload, "prompt_eval_count"),
+            "output_tokens": _validated_token_count(payload, "eval_count"),
+        }
+        self.last_call = {
+            "provider": self.name,
+            "model": self.model,
+            "endpoint_host": urlparse(self.endpoint).hostname,
+            "latency_ms": elapsed_ms,
+            "prompt_sha256": hashlib.sha256(TOOL_PROPOSAL_SYSTEM_PROMPT.encode()).hexdigest(),
+            "done_reason": payload.get("done_reason"),
+            **tokens,
+        }
+        return proposal
 
 
 def build_local_model_plan(goal: str, provider: ModelProvider) -> TaskGraph:

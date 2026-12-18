@@ -3,7 +3,12 @@
 > **范围**：本报告来自 `tools/scripts/fault_matrix.py` 的确定性软件策略模型仿真，
 > 不是 Gazebo/MuJoCo、ROS 2、硬件或真机证据，不能当作真实 Workbench 运行时的任务成功率。
 > `workbench` 策略按独立新观测、三态门禁、有界恢复、未知结果不盲目重试、持久化回放的规则建模；
-> 尚未接入真实运行时模块（需要 pydantic 依赖栈）与物理仿真器。
+> 它没有接入真实运行时模块（`post_action.py` / `recovery.py`）或物理仿真器。
+>
+> **与真实运行时 INV-07 的边界**：模型中的 `restart_after_completion` 只是把内存账本 JSON 序列化后
+> 重放，并再取一次新观测；它**不是**真实运行时重启语义的证据。真实 `PostActionLoop.note_restart`
+> 按 INV-07 使 run correlation 失效，并拒绝为过期 run 做门禁；本表不能用来推断真实运行时在进程重启后
+> 会“重放完成”或“重新派发动作”，表内数字仅为该策略模型的输出。
 
 ## 实验矩阵
 
@@ -53,7 +58,8 @@
 - `workbench` 在可恢复故障上以独立观测确认状态；`budget_exhausted` 上选择停止而非确认成功，
   代价是实际任务未完成（TaskCompletion=0），不会用拒绝一切来完成率换低误报。
 - 本模型只用于先把实验口径、策略组和指标固定下来；下一步才是在真实仿真/运行时上
-  用相同场景矩阵替换本模型，并把 `SCRIPTED_FIXTURE`/仿真证据与真机证据分开报告。
+  用相同场景矩阵替换本模型，并把 `SCRIPTED_FIXTURE`/仿真证据与真机证据分开报告。尤其注意：
+  真实运行时按 INV-07 对重启后的过期 run 关闭门禁，而不是采用模型里的“重放已确认完成”路径。
 
 ## 复现与验证
 
@@ -67,4 +73,5 @@ python3 tests/unit/test_fault_matrix.py
   `tests/unit/test_fault_matrix.py` → `ALL PASS (8 checks)`。
 - 该结果只证明确定性策略模型下的口径与指标可复现；不带任何 GPU/MuJoCo/Gazebo/真机或真实
   Workbench 运行时（`post_action.py` / `recovery.py`）证据。模型里的 `workbench` 策略是按规则建模，
-  下一步需要在具备 pydantic 依赖与仿真环境的主机上把它替换为真实运行时驱动，并保持同一故障矩阵。
+  下一步需要把它替换为真实运行时驱动（需单独的仿真/集成工作），并保持同一故障矩阵；本实验本身
+  不导入也不验证真实运行时模块。
