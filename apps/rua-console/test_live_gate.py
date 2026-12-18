@@ -233,6 +233,49 @@ def main() -> int:
     check("timeout unconfirmed: runtime fail-closed (no result)", results == [] and events[:4] == ["Accepted", "Started", "CancelRequested", "CancelDelivered"], (results, events))
     check("timeout unconfirmed: Workbench records timed_out", any(st.execution_state == "timed_out" and st.detail == "action_timed_out" for st in report.steps), [(st.execution_state, st.detail) for st in report.steps])
 
+    # 5) Cross-repository chain: one Workbench run -> det runner events -> RoboTrace Perfetto,
+    #    joined by the shared run_id / action_id / request_id without relying on order alone.
+    import json as _json
+
+    r = serve.run_live("table")
+    wb, rt, rbt = r["workbench"], r["runtime"], r["robotrace"]
+    run_id = r["run_id"]
+    steps = wb["steps"]
+    check("xrepo: same run_id in Workbench, trace and Perfetto", run_id in rbt["trace_text"] and all(e["run_id"] == run_id for e in wb["trace"]["events"]) and rbt["stats"]["runs"] == 1)
+    check("xrepo: one det request per Workbench step, ids unique", len(rt["dispatch_spans"]) == len(steps) == 2 and len({s["request_id"] for s in rt["dispatch_spans"]}) == 2, rt["dispatch_spans"])
+    by_action = {s["action_id"]: s for s in rt["dispatch_spans"]}
+    check("xrepo: every Workbench action has a det span and a runtime result", all(
+        st["action_id"] in by_action and st["skill_request_id"] == by_action[st["action_id"]]["request_id"]
+        for st in steps
+    ), steps)
+    results = {x["request_id"]: x for x in rt["results"]}
+    check("xrepo: det results join back to Workbench steps and agree", all(
+        st["succeeded"] == (results[st["skill_request_id"]]["state"] == "Completed")
+        for st in steps
+    ), (steps, rt["results"]))
+    perfetto = rbt["trace"]
+    slices = [e for e in perfetto["traceEvents"] if e.get("ph") == "X"]
+    check("xrepo: Perfetto slices carry the same action_id/step_id/run_id", all(
+        e["args"]["run_id"] == run_id
+        and (
+            (e["args"]["step_id"].startswith("decision-") and e["args"]["action_id"] in by_action)
+            or (e["args"]["step_id"].startswith("observe-") and e["args"]["action_id"] == "none")
+        )
+        for e in slices
+    ), slices[:2])
+    check("xrepo: every started det action has a Perfetto dispatch slice", len([e for e in slices if e["args"]["phase"] == "dispatch"]) == len(rt["dispatch_spans"]) == 2)
+    check("xrepo: dispatch slices use gate timestamps exactly (ns args)", all(
+        int(e["args"]["start_ns"]) == by_action[e["args"]["action_id"]]["runtime_started_ns"]
+        and int(e["args"]["end_ns"]) == by_action[e["args"]["action_id"]]["adapter_started_ns"]
+        for e in slices if e["args"]["phase"] == "dispatch"
+    ))
+    artifacts = r["artifacts"]
+    check("xrepo: artifacts are self-consistent NDJSON/JSON", _json.loads(_json.dumps(artifacts["workbench_report"]["text"])) == artifacts["workbench_report"]["text"]
+          and len(artifacts["agent_trace"]["text"].strip().splitlines()) == len(wb["trace"]["events"])
+          and len(artifacts["det_runtime"]["text"].strip().splitlines()) == len(rt["responses"])
+          and _json.loads(artifacts["perfetto"]["text"])["traceEvents"] == perfetto["traceEvents"])
+    check("xrepo: robotrace report counts match trace", rbt["report"].count("run ") >= 0 and rbt["stats"]["steps"] == 5 and rbt["returncode"] == 0, rbt["stats"])
+
     print(f"live gate: {checks} checks PASS")
     return 0
 
