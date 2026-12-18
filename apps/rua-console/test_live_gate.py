@@ -76,11 +76,45 @@ def main() -> int:
             wb["steps"],
         )
         check(f"{scenario}: RobotTrace report ok", r["robotrace"]["returncode"] == 0 and r["robotrace"]["stats"]["runs"] == 1)
+        phases = [e["phase"] for e in wb["trace"]["events"]]
+        if scenario in ("table", "hidden"):
+            check(f"{scenario}: live trace carries real dispatch phase", phases.count("dispatch") == len(wb["steps"]), phases)
+            for step_index in range(1, len(wb["steps"]) + 1):
+                step_phases = [e["phase"] for e in wb["trace"]["events"] if e["step_id"] == f"decision-{step_index}"]
+                check(f"{scenario}: decision-{step_index} phase order", step_phases == ["plan", "validate", "dispatch", "execute"], step_phases)
+            events = wb["trace"]["events"]
+            check(
+                f"{scenario}: trace spans monotonic and non-overlapping",
+                all(events[i]["end_ns"] <= events[i + 1]["ts_ns"] for i in range(len(events) - 1)),
+                [(a["phase"], b["phase"]) for a, b in zip(events, events[1:]) if a["end_ns"] > b["ts_ns"]],
+            )
+            check(
+                f"{scenario}: RobotTrace consumed dispatch spans",
+                r["robotrace"]["returncode"] == 0 and r["robotrace"]["stats"]["events"] == len(events),
+            )
+        else:
+            check(f"{scenario}: no actions, no dispatch span", "dispatch" not in phases, phases)
         if scenario == "table":
             kinds = [e["kind"] for e in rt["events"]]
             check("table: real runtime events", kinds == ["Accepted", "Started", "Completed", "Accepted", "Started", "Completed"], kinds)
             check("table: command lines recorded", len(rt["command_lines"]) == 6 and rt["command_lines"][0].startswith("SUBMIT 1 2 "), rt["command_lines"])
             check("table: events ordered by monotonic seq", [e["seq"] for e in rt["events"]] == list(range(1, 7)))
+            check("table: dispatch_spans record real monotonic segments", len(rt["dispatch_spans"]) == 2 and all(
+                s["submit_ns"] <= s["runtime_started_ns"] <= s["adapter_started_ns"] <= s["adapter_finished_ns"] <= s["report_ns"]
+                for s in rt["dispatch_spans"]
+            ), rt["dispatch_spans"])
+            check("table: per-action request identity", all(
+                s["action_id"] == wb["steps"][i]["action_id"] and s["request_id"] == wb["steps"][i]["skill_request_id"]
+                for i, s in enumerate(rt["dispatch_spans"])
+            ), rt["dispatch_spans"])
+            dispatch_events = [e for e in wb["trace"]["events"] if e["phase"] == "dispatch"]
+            check("table: trace action_id joins Workbench action and det request", all(
+                e["action_id"] == wb["steps"][i]["action_id"] == rt["dispatch_spans"][i]["action_id"]
+                and rt["dispatch_spans"][i]["request_id"] == wb["steps"][i]["skill_request_id"]
+                and e["ts_ns"] == rt["dispatch_spans"][i]["runtime_started_ns"]
+                and e["end_ns"] == rt["dispatch_spans"][i]["adapter_started_ns"]
+                for i, e in enumerate(dispatch_events)
+            ), dispatch_events)
 
     # 2) Inner dispatch failure must reach the runtime as Failed (not Completed).
     world = serve.ConsoleWorld("run-inner-fail", "table", fail_once=("grasp",))

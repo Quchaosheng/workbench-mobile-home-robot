@@ -313,6 +313,10 @@ class RobotUseAgent:
         self._min_confidence = float(min_confidence)
         self._trace_sink = trace_sink
         self._controller = ExecutionController(policy_validator=policy_validator, adapter=adapter)
+        # Optional deferred trace hook on a runtime gate adapter: the gate knows
+        # when the runtime accepted the request and when it reported the result.
+        self._adapter = adapter
+        self._dispatch_spans = getattr(adapter, "dispatch_spans", None)
 
     def _resolve_run_id(self, run_id: str | None) -> str:
         """Every independent run owns an identity, even without a trace sink.
@@ -451,7 +455,9 @@ class RobotUseAgent:
             }
             decisions += 1
             action_id = f"{task_id}:{resolved_run_id}:decision-{decisions}"
-            trace_action_id = f"action-{decisions}"
+            # Trace events share the same action_id as the typed SemanticAction so
+            # Workbench action, Agent trace and det SkillRequest can be joined by id.
+            trace_action_id = action_id
             decision_step_id = f"decision-{decisions}"
 
             try:
@@ -548,11 +554,10 @@ class RobotUseAgent:
                         decisions, tool_calls, steps, observation, status,
                     )
 
-            with self._trace_phase(
-                trace_run_id, decision_step_id, trace_action_id, current_observation_id, "execute"
-            ):
-                tool_calls += 1
-                execution = self._controller.execute(graph, confirmed_action_ids=confirmed)
+            tool_calls += 1
+            execution = self._execute_with_dispatch_trace(
+                graph, confirmed, trace_run_id, decision_step_id, trace_action_id, current_observation_id
+            )
             if execution.terminal_state is ExecutionState.FAILED and execution.reason_code in {
                 ExecutionReasonCode.POLICY_REJECTED,
                 ExecutionReasonCode.DUPLICATE_ACTION,
@@ -669,6 +674,68 @@ class RobotUseAgent:
             observation=observation,
             verification_status=status,
         )
+
+    def _emit_phase(
+        self,
+        run_id: str | None,
+        step_id: str,
+        action_id: str,
+        observation_id: str,
+        phase: str,
+        ts_ns: int,
+        end_ns: int,
+    ) -> None:
+        if run_id is None or self._trace_sink is None:
+            return
+        self._trace_sink(
+            {
+                "run_id": run_id,
+                "step_id": step_id,
+                "action_id": action_id,
+                "observation_id": observation_id,
+                "phase": phase,
+                "ts_ns": ts_ns,
+                "end_ns": end_ns,
+                "pid": os.getpid(),
+            }
+        )
+
+    def _execute_with_dispatch_trace(
+        self,
+        graph: TaskGraph,
+        confirmed: frozenset[str],
+        run_id: str | None,
+        step_id: str,
+        action_id: str,
+        observation_id: str,
+    ) -> Any:
+        """Run the controller and emit real phase spans.
+
+        Without a gate: one "execute" span covering the whole controller call
+        (same as before).  With a SkillRuntimeGate that actually started the
+        action: "dispatch" = [runtime Started, inner adapter called] and
+        "execute" = [inner adapter called, inner adapter returned], both taken
+        from the gate's real monotonic timestamps.  An action refused by the
+        gate never started, so only the fallback "execute" span is recorded.
+        """
+        spans = self._dispatch_spans
+        before = len(spans) if isinstance(spans, list) else 0
+        exec_start_ns = time.monotonic_ns()
+        execution = self._controller.execute(graph, confirmed_action_ids=confirmed)
+        exec_end_ns = time.monotonic_ns()
+        if run_id is None or self._trace_sink is None:
+            return execution
+        if isinstance(spans, list) and len(spans) > before:
+            span = spans[-1]
+            started_ns = int(span["runtime_started_ns"])
+            adapter_started_ns = int(span["adapter_started_ns"])
+            adapter_finished_ns = int(span["adapter_finished_ns"])
+            if exec_start_ns <= started_ns <= adapter_started_ns <= adapter_finished_ns <= exec_end_ns:
+                self._emit_phase(run_id, step_id, action_id, observation_id, "dispatch", started_ns, adapter_started_ns)
+                self._emit_phase(run_id, step_id, action_id, observation_id, "execute", adapter_started_ns, adapter_finished_ns)
+                return execution
+        self._emit_phase(run_id, step_id, action_id, observation_id, "execute", exec_start_ns, exec_end_ns)
+        return execution
 
 
 def _precondition_failure(

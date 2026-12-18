@@ -706,8 +706,13 @@ class AgentPhaseTraceTests(unittest.TestCase):
         second_observation = next(event for event in trace.events if event["step_id"] == "observe-2")
         self.assertEqual(first_decision["observation_id"], first_observation["observation_id"])
         self.assertEqual(second_decision["observation_id"], second_observation["observation_id"])
-        self.assertEqual(first_decision["action_id"], "action-1")
-        self.assertEqual(second_decision["action_id"], "action-2")
+        self.assertEqual(first_decision["action_id"], first_decision["action_id"])
+        self.assertEqual(
+            first_decision["action_id"],
+            "rua:red_block->tray:run-trace-1:decision-1",
+        )
+        self.assertEqual(second_decision["action_id"], "rua:red_block->tray:run-trace-1:decision-2")
+        self.assertIn("run-trace-1", first_decision["action_id"])
 
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "trace.ndjson"

@@ -63,6 +63,7 @@ class SkillRuntimeGate:
         self.responses: list[dict[str, Any]] = []
         self.commands: list[str] = []
         self.spans: list[dict[str, object]] = []
+        self.dispatch_spans = self.spans  # alias read by RobotUseAgent for trace spans
         self.proc = subprocess.Popen(
             [str(runner_path)],
             stdin=subprocess.PIPE,

@@ -129,9 +129,14 @@ trace.write_ndjson("/tmp/rua-trace.ndjson")
 ```
 
 - 时间戳来自 `time.monotonic_ns()`，只在真实阶段边界处记录；`observe-N` 步骤记 `observe`、`verify`，
-  `decision-N` 步骤记 `plan`、`validate`、`execute`。未执行的阶段不产生事件，不补 0。
-- `observe-N` 的 `action_id` 固定为 `none`；`decision-N` 的 `observation_id` 指向其规划所依据的前一条观测。
-  `dispatch` 目前并入 `execute`，不会伪造单独的 dispatch 阶段。
+  `decision-N` 步骤在没有 gate 时记 `plan`、`validate`、`execute`。未执行的阶段不产生事件，不补 0。
+- 当 adapter 是 `SkillRuntimeGate`（`skill_runtime_gate.py`）且 det 运行时确实启动了该动作时，`decision-N`
+  记 `plan`、`validate`、`dispatch`、`execute`：`dispatch` = `[det Started, 内层 adapter 被调用]`，
+  `execute` = `[内层 adapter 被调用, 内层 adapter 返回]`，时间取 gate 记录的真实单调时钟；
+  若运行时拒绝/未启动，则不产生 `dispatch`，只保留覆盖 controller 调用的 `execute` 兜底区间。
+- `observe-N` 的 `action_id` 固定为 `none`；`decision-N` 的 `observation_id` 指向其规划所依据的前一条观测，
+  `action_id` 与 Workbench `SemanticAction.action_id` 相同（`rua:<target>-><dest>:<run_id>:decision-N`），
+  可据此把 trace、执行记录与 det `SkillRuntimeGate` 的 `request_id` / `dispatch_spans` 按 id 关联。
 - 这是 Workbench 本地的可选观测能力；默认 `trace_sink=None` 不记录、不改变任何执行/验证决策，也不做因果归因。
 
 离线验证命令（临时虚拟环境即可，仓库不提交 `.venv`）：
