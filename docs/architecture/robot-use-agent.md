@@ -103,8 +103,8 @@ policy = PolicyValidator(
 )
 agent = RobotUseAgent(
     provider=OllamaModelProvider("your-local-model"),
-    observer=your_observer,      # observe(target_id) -> EnvironmentObservation
-    adapter=your_executor,       # ActionAdapter.dispatch(action) -> ActionResult
+    observer=your_observer,  # observe(target_id) -> EnvironmentObservation
+    adapter=your_executor,  # ActionAdapter.dispatch(action) -> ActionResult
     registry=registry,
     policy_validator=policy,
     confirm=lambda action: ask_operator(action),  # 只有返回 True 才放行该 action_id
@@ -122,8 +122,9 @@ from workbench_agent_runtime import AgentTraceRecorder
 
 trace = AgentTraceRecorder()
 agent = RobotUseAgent(..., trace_sink=trace)
-report = agent.run(goal="Put the red block into the tray", target_id="red_block",
-                   destination_id="tray", run_id="run-001")
+report = agent.run(
+    goal="Put the red block into the tray", target_id="red_block", destination_id="tray", run_id="run-001"
+)
 trace.write_ndjson("/tmp/rua-trace.ndjson")
 # 每条事件字段：run_id, step_id, action_id, observation_id, phase, ts_ns, end_ns, pid
 ```

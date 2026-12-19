@@ -9,6 +9,7 @@ components are visible, and production mode is blocked.  Exit 1 means a safety
 property is missing (for example production mode became reachable or the source
 no longer shows the simulated boundaries).
 """
+
 from __future__ import annotations
 
 import json
@@ -22,8 +23,8 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 REPO = APP_DIR.parent.parent
 sys.path.insert(0, str(APP_DIR))
-import run_mode  # noqa: E402
-import serve  # noqa: E402
+import run_mode
+import serve
 
 PASS = 0
 FAIL = 0
@@ -123,11 +124,19 @@ def main() -> int:
     # Static checks: the documented simulated boundaries must remain in source.
     serve_text = (APP_DIR / "serve.py").read_text(encoding="utf-8")
     index_text = (APP_DIR / "index.html").read_text(encoding="utf-8")
-    check("serve.py still labels ScriptedProvider/ConsoleWorld", "class ScriptedProvider" in serve_text and "class ConsoleWorld" in serve_text)
-    check("index.html states scripted provider / no real robot", "scripted provider" in index_text and "不连接真实机器人" in index_text)
-    check("production readiness document exists and says NOT PRODUCTION READY",
-          (APP_DIR / "PRODUCTION-READINESS.md").is_file()
-          and "NOT PRODUCTION READY" in (APP_DIR / "PRODUCTION-READINESS.md").read_text(encoding="utf-8"))
+    check(
+        "serve.py still labels ScriptedProvider/ConsoleWorld",
+        "class ScriptedProvider" in serve_text and "class ConsoleWorld" in serve_text,
+    )
+    check(
+        "index.html states scripted provider / no real robot",
+        "scripted provider" in index_text and "不连接真实机器人" in index_text,
+    )
+    check(
+        "production readiness document exists and says NOT PRODUCTION READY",
+        (APP_DIR / "PRODUCTION-READINESS.md").is_file()
+        and "NOT PRODUCTION READY" in (APP_DIR / "PRODUCTION-READINESS.md").read_text(encoding="utf-8"),
+    )
     print(f"\nproduction_gate: {'ALL PASS' if FAIL == 0 else 'FAILED'} ({PASS} passed, {FAIL} failed)")
     return 0 if FAIL == 0 else 1
 

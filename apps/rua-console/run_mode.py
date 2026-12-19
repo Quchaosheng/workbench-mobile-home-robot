@@ -4,6 +4,7 @@ The console is a development harness, not a production robot controller.  The
 default mode makes the simulated backend visible in every response and in the
 health payload so a caller cannot mistake it for real hardware/LLM evidence.
 """
+
 from __future__ import annotations
 
 import os
@@ -56,6 +57,4 @@ def mode_payload(mode: str) -> dict[str, object]:
 
 def ensure_mode_allowed(mode: str) -> None:
     if mode == "production":
-        raise ProductionModeBlocked(
-            "production mode is blocked: " + "; ".join(PRODUCTION_BLOCKERS)
-        )
+        raise ProductionModeBlocked("production mode is blocked: " + "; ".join(PRODUCTION_BLOCKERS))

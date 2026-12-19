@@ -12,9 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 AGENT_TRACE_PHASES = frozenset({"plan", "validate", "dispatch", "execute", "observe", "verify"})
-_REQUIRED_KEYS = frozenset(
-    {"run_id", "step_id", "action_id", "observation_id", "phase", "ts_ns", "end_ns", "pid"}
-)
+_REQUIRED_KEYS = frozenset({"run_id", "step_id", "action_id", "observation_id", "phase", "ts_ns", "end_ns", "pid"})
 _OPTIONAL_KEYS = frozenset({"cpu"})
 
 

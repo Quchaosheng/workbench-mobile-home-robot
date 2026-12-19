@@ -162,8 +162,7 @@ def tool_proposal_schema(
         variant: dict[str, object] = {
             "type": "object",
             "additionalProperties": False,
-            "required": ["action_type", "parameters"]
-            + (["target_id"] if schema["target_id_required"] else []),
+            "required": ["action_type", "parameters"] + (["target_id"] if schema["target_id_required"] else []),
             "properties": {
                 "action_type": {"type": "string", "const": action_type.value},
                 "target_id": {"type": "string", "minLength": 1},
@@ -172,8 +171,7 @@ def tool_proposal_schema(
                     "additionalProperties": False,
                     "required": sorted(required),
                     "properties": {
-                        name: {"type": _JSON_PARAM_TYPES[param_types[name]]}
-                        for name in sorted(required | optional)
+                        name: {"type": _JSON_PARAM_TYPES[param_types[name]]} for name in sorted(required | optional)
                     },
                 },
             },
@@ -359,9 +357,7 @@ class OllamaModelProvider:
             raise ValueError("proposal context must be a mapping")
         allowed_tools = context.get("allowed_tools")
         schema = (
-            tool_proposal_schema(allowed_tools=allowed_tools)
-            if allowed_tools is not None
-            else tool_proposal_schema()
+            tool_proposal_schema(allowed_tools=allowed_tools) if allowed_tools is not None else tool_proposal_schema()
         )
         try:
             user_content = json.dumps(context, sort_keys=True, separators=(",", ":"), allow_nan=False)

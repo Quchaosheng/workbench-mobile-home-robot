@@ -12,7 +12,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "scripts"))
 
-import fault_matrix as fm  # noqa: E402
+import fault_matrix as fm
 
 
 def _row(report: dict, scenario: str, strategy: str) -> dict:

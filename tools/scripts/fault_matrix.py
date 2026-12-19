@@ -273,10 +273,7 @@ def _run_workbench(scenario: str, seed: int) -> EpisodeResult:
         observations += 1
         latency_ms += OBSERVATION_COST_MS
         reported = bool(
-            restored_verified
-            and sample["fresh"]
-            and sample["action_seq"] == action_attempts
-            and sample["in_tray"]
+            restored_verified and sample["fresh"] and sample["action_seq"] == action_attempts and sample["in_tray"]
         )
 
     actual = world.object_in_tray
@@ -338,10 +335,7 @@ def _aggregate(results: list[EpisodeResult]) -> dict[str, Any]:
 
 def run_matrix(seeds: tuple[int, ...] = SEEDS) -> dict[str, Any]:
     episodes = [
-        run_episode(scenario, strategy, seed)
-        for scenario in FAULTS
-        for strategy in STRATEGIES
-        for seed in seeds
+        run_episode(scenario, strategy, seed) for scenario in FAULTS for strategy in STRATEGIES for seed in seeds
     ]
     rows: list[dict[str, Any]] = []
     for scenario in FAULTS:
@@ -400,7 +394,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"- 故障场景 {report['summary']['faults']} 类 × {report['summary']['seeds_per_cell']} seeds × "
         f"{report['summary']['strategies']} 策略 = {report['summary']['fault_episodes']} 个故障回合",
-        f"- 无故障基线 {report['summary']['baseline_episodes']} 个回合，总计 {report['summary']['total_episodes']} 个回合",
+        f"- 无故障基线 {report['summary']['baseline_episodes']} 个回合，"
+        f"总计 {report['summary']['total_episodes']} 个回合",
         "",
         "| 故障场景 | 说明 |",
         "|---|---|",
@@ -417,15 +412,17 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- fixed_retry：最多 {report['model']['fixed_retry_max_retries']} 次重试；"
         f"workbench：最多 {report['model']['workbench_max_actions']} 次动作、"
         f"{report['model']['workbench_max_observation_attempts']} 次观测尝试。",
-        f"- false success = 报告完成但实际未完成；duplicate = 物体已在托盘后再次派发动作；"
-        f"recovered = 实际完成且报告完成且无重复执行。",
+        "- false success = 报告完成但实际未完成；duplicate = 物体已在托盘后再次派发动作；"
+        "recovered = 实际完成且报告完成且无重复执行。",
         "",
         "## 结果（20 seeds/单元格）",
         "",
-        "| 场景 | 策略 | FalseSuccess | Duplicate | RecoverySuccess | TaskCompletion | MissedCompletion | 平均回合 ms | 平均恢复 ms |",
+        "| 场景 | 策略 | FalseSuccess | Duplicate | RecoverySuccess | TaskCompletion "
+        "| MissedCompletion | 平均回合 ms | 平均恢复 ms |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in report["rows"]:
+
         def fmt(value: float | None) -> str:
             return "—" if value is None else f"{value:.2f}"
 
@@ -460,8 +457,10 @@ def main() -> int:
         ap.error("--seeds must be >= 1")
     report = run_matrix(tuple(range(args.seeds)))
     print(f"schema: {report['schema']} | scope: {report['scope']}")
-    print(f"episodes: faults={report['summary']['fault_episodes']} baseline={report['summary']['baseline_episodes']} "
-          f"total={report['summary']['total_episodes']}")
+    print(
+        f"episodes: faults={report['summary']['fault_episodes']} baseline={report['summary']['baseline_episodes']} "
+        f"total={report['summary']['total_episodes']}"
+    )
     for row in report["rows"]:
         print(
             f"{row['scenario']:<25} {row['strategy']:<13} "
