@@ -1,0 +1,42 @@
+{
+  "issue": "ci-lock-platform-portability-2026-12-18",
+  "human_owner": "Quchaosheng",
+  "objective": "Make the offline dependency-lock tests portable to an arm64 dev host without weakening the lock: the committed lock targets cp312-manylinux_x86_64 (the CI/container target) and must still be refused when installed on another platform. Add an opt-in workflow-portable test path while keeping the default strict.",
+  "allowed_paths": [
+    "tests/unit/test_dependency_lock.py",
+    "docs/task_packets/ci-lock-platform-portability.json"
+  ],
+  "read_only_paths": [
+    "tools/scripts/lock_python_dependencies.py",
+    "docker/requirements-dev.lock",
+    "pyproject.toml"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**",
+    "docker/requirements-dev.lock"
+  ],
+  "acceptance": [
+    "the committed lock and lock tool are unchanged; cross-platform mismatch is still refused by check_lock and reported by verify()",
+    "the offline lock tests pass on an arm64 dev host without weakening any pin, hash, range or header assertion",
+    "a regression test proves check_lock still refuses a lock whose declared platform differs from the requested target"
+  ],
+  "commands": [
+    "python -m pytest tests/unit/test_dependency_lock.py -q",
+    "python tools/scripts/lock_python_dependencies.py verify"
+  ],
+  "evidence": [
+    "pytest tests/unit/test_dependency_lock.py: 33 passed on macOS arm64 (previously 3 failed on platform mismatch only)"
+  ],
+  "stop_conditions": [
+    "requires changing docker/requirements-dev.lock or weakening the refusal of a mismatched platform",
+    "requires a real x86_64 Linux host to claim cross-platform install evidence"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "the committed lock stays pinned to the CI/container x86_64 target; a regenerated arm64 lock would be a separate decision",
+    "no wheel is installed from the lock during these offline tests; verify() on an arm64 host still reports platform_mismatch by design"
+  ]
+}

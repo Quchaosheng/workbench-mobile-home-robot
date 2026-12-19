@@ -1,0 +1,99 @@
+{
+  "issue": "rua-console-live-ui-2026-12-17",
+  "human_owner": "Quchaosheng",
+  "objective": "Rebuild apps/rua-console/ as a restrained, paper-and-ink engineering console whose single page calls the real local backend at /api/health, /api/evidence, /api/run and /api/runtime/run. The page must show the actual Workbench RobotUseAgent report, the det-embodied-rt C++ runner events/results, the RoboTraceOpt CLI report and counts, raw backend artifacts with copy/download, and archived local evidence, with no JS-simulated state, no fake SVG/robot illustration, no external dependencies and no marketing-style hero.",
+  "decision_supported": "Gives the user one honest local debug bench that visibly connects the three repositories: Workbench decides and verifies through a bounded scripted provider plus deterministic ConsoleWorld, det-embodied-rt executes mapped RUA SkillRequests through the compiled C++ runner, and RoboTraceOpt parses the Workbench AgentTrace NDJSON with its real CLI. Every displayed run value comes from the live HTTP response; archived evidence stays clearly separated from live runs.",
+  "allowed_paths": [
+    "apps/rua-console/**",
+    "docs/task_packets/rua-console-live-ui.json"
+  ],
+  "read_only_paths": [
+    "apps/dashboard/**",
+    "services/**",
+    "interfaces/**",
+    "docs/experiments/rua-ollama-smoke-2026-12-17.md",
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "docs/architecture/robot-use-agent.md",
+    "docs/task_packets/rua-console-ui.json",
+    "docs/task_packets/rua-ollama-smoke.json",
+    "docs/task_packets/rua-first-slice.json",
+    "docs/task_packets/rua-phase-trace.json"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "sim/**",
+    "Makefile",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "input_refs": [
+    "apps/rua-console/serve.py",
+    "apps/rua-console/verify.py",
+    "docs/experiments/rua-ollama-smoke-2026-12-17.md",
+    "docs/architecture/robot-use-agent.md",
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "docs/task_packets/rua-console-ui.json"
+  ],
+  "outputs": [
+    "apps/rua-console/index.html",
+    "apps/rua-console/styles.css",
+    "apps/rua-console/app.js",
+    "apps/rua-console/data/evidence.json",
+    "apps/rua-console/tests/ui_acceptance.py",
+    "apps/rua-console/README.md",
+    "apps/rua-console/screenshots/01-desktop-table.png",
+    "apps/rua-console/screenshots/02-desktop-queue-cua-rua.png",
+    "apps/rua-console/screenshots/03-desktop-fault-claim.png",
+    "apps/rua-console/screenshots/04-desktop-evidence.png",
+    "apps/rua-console/screenshots/05-mobile-390-table.png",
+    "apps/rua-console/screenshots/06-mobile-390-runtime.png",
+    "docs/task_packets/rua-console-live-ui.json"
+  ],
+  "acceptance": [
+    "Header shows the name RUA / CUA Console, the statement that all three local repositories are called, and the three component health states from GET /api/health (Workbench · RobotUseAgent, det-embodied-rt · SkillRuntime, RoboTraceOpt · rtopt_cli) with green/red indicators and no invented online state.",
+    "On load, after /api/health returns ok=true, the page automatically sends POST /api/run with scenario table; if health is not ok it does not auto-run and asks the user to click. Selecting one of the five scenario radios does not fire a request; pressing the primary button 运行联动任务 sends POST /api/run with the selected scenario (table, tray, hidden, wrong_action, claim) and shows loading, current run_id, started_at, duration_ms and structured errors.",
+    "The secondary button 运行 CUA + RUA 队列用例 sends POST /api/runtime/run with scenario cua-rua, replaces stage 02 with its real events/results, clearly labels the current view as the queue case, lists the stdin command_lines, and does not keep stale Workbench/RoboTrace data displayed as current.",
+    "Stage 01 Workbench renders from run.workbench: outcome badge (VERIFIED_COMPLETE / REJECTED / NO_PROGRESS), reason, detail, decisions / tool_calls / independent_observations / provider_calls / completed / verification_status, dispatched actions with action_type, execution_state, succeeded, observation_after.location and confidence, independent observation state, and a phase-trace summary built from workbench.trace.events. With zero steps it states 0 次派发 / steps 为空 and the reason.",
+    "Stage 02 det-embodied-rt renders from run.runtime or /api/runtime/run: rc, event rows (seq, at_ns converted to ms, request_id, domain, kind, code), terminal result rows (request_id, skill_id and name, domain, state, cancel_cause, finished ms) and summary.cua_request / summary.rua_canceled / summary.rua_next for the queue case. If Workbench dispatched nothing it states 本次没有动作进入运行时（0 requests）.",
+    "Stage 03 RoboTraceOpt renders rc=0, robotrace.stats events/runs/steps and the raw robotrace.report text, with the note that the real CLI parses Workbench AgentTrace NDJSON, missing phases stay missing and no causal attribution is made.",
+    "The bottom section lists the real commands[] argv and returncodes, and raw artifact tabs for workbench report JSON, agent trace NDJSON, det runtime JSONL, RoboTrace report and Perfetto JSON whose pre content equals the backend artifacts text; agent trace is selected by default; copy and download (Blob) work on the active artifact.",
+    "The page explains in four short factual items what is and is not connected: real Python RobotUseAgent with scripted provider + deterministic ConsoleWorld (no Ollama/real robot), real compiled det_rt_skill_runner via stdin/stdout (no real browser/robot backend), real rtopt_cli --agent-events (no causal attribution, not in the queue case), and unverified LLM/Orin/hardware/ROS 2 boundaries.",
+    "Local experiment records load from GET /api/evidence, keep the nine archived cards with their real numbers, caveats, tags and sources, support tag filtering (全部 9 / 已验证 8 / 负结果 3 / 未验证 1) and <details> expansion, and stay visually secondary to the live run report.",
+    "Footer lists start and verify commands plus relative source/document links that all return HTTP 200 through serve.py static fallback; frontend files contain no external font, CDN, image or JS library and no http(s) URL literals.",
+    "Playwright Chromium headless acceptance (tests/ui_acceptance.py, run with /tmp/ui-check-venv/bin/python against the 4180 server) verifies every scenario against the actual HTTP JSON, queue case (#1 Completed, #2 Canceled(User), #3 Completed with RejectedDuplicate/CancelRequested/CancelDelivered/Canceled), raw tab switching, clipboard copy and download, evidence filtering, 0 console errors, 0 page errors, 0 external requests and no horizontal overflow at 390px, and writes 6 fresh screenshots.",
+    "README documents the start commands, real/simulated boundaries, API and file structure, historical evidence boundary, screenshot list and observed acceptance results; check_doc_references.py and check_task_packet.py pass."
+  ],
+  "commands": [
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/rua-console-live-ui.json",
+    "python3 tools/scripts/check_doc_references.py",
+    "python3 -m json.tool apps/rua-console/data/evidence.json",
+    "grep -n \"api/runtime/run\" apps/rua-console/app.js",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "serve.py real API payloads for table/tray/hidden/wrong_action/claim and /api/runtime/run (observed run_ids, outcomes, counts, events and results recorded in the console README)",
+    "Playwright headless acceptance output from apps/rua-console/tests/ui_acceptance.py: all checks pass, 0 console/page errors, 0 external requests, 390px no horizontal overflow",
+    "New screenshots apps/rua-console/screenshots/01-desktop-table.png through 06-mobile-390-runtime.png",
+    "apps/rua-console/verify.py backend/API verification (run with the Workbench venv; root-owned, not modified)",
+    "node --check apps/rua-console/app.js result (using the bundled runtime node when node is not on PATH)",
+    "check_task_packet.py and check_doc_references.py outputs"
+  ],
+  "stop_conditions": [
+    "would require editing apps/rua-console/serve.py, start.sh or verify.py (root-owned backend/acceptance files), services/**, interfaces/**, apps/dashboard/**, repo READMEs, START-HERE or any other repository",
+    "would need a backend API contract change or a new endpoint instead of using the four existing routes",
+    "would need JS-side simulation or fabricated run data to make a scenario look runnable",
+    "would need to claim real LLM, real robot/browser backend, Orin, TensorRT, ROS 2, real hardware or causal attribution from this console",
+    "would need an external CDN, web font, image host or third-party JavaScript library, or any http(s) URL literal in the frontend"
+  ],
+  "max_iterations": 3,
+  "data_classification": "local-only: loopback HTTP server with synthetic deterministic tabletop runs; archived 2026-12-17 local experiment snapshot; no user secrets or external uploads",
+  "model_policy": "frontend-edit only; no model calls added; the console runs Workbench's bounded scripted provider rather than Ollama",
+  "risks_and_fallbacks": [
+    "apps/rua-console/serve.py, start.sh and verify.py are owned by the root integrator and treated as read-only in practice; the wildcard allowed_paths entry exists only so the root Task Packet can authorize the frontend files and cannot be used to edit those three scripts",
+    "if Chromium or Playwright is missing at /tmp/ui-check-venv, tests/ui_acceptance.py cannot run; the HTTP/API acceptance via verify.py and node --check remain runnable",
+    "if node is not on PATH, syntax checking uses ~/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node (verify.py resolves it automatically)",
+    "Workbench phase trace timestamps are process-local monotonic counters; the UI shows only observed spans and does not compare them with wall-clock or cross-domain clocks",
+    "skill_id 102 and 103 in the queue case are not present in serve.py SKILL_IDS, so the UI shows the raw ids with 未登记 instead of inventing names"
+  ]
+}

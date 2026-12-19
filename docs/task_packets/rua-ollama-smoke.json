@@ -1,0 +1,41 @@
+{
+  "issue": "rua-ollama-smoke-2026-12-17",
+  "human_owner": "Quchaosheng",
+  "objective": "Record the real local Ollama smoke for RobotUseAgent (positive qwen3:0.6b three-scenario smoke and negative qwen2.5:0.5b fail-closed control) with explicit fake-executor/observer and no-simulator boundaries.",
+  "allowed_paths": [
+    "docs/experiments/rua-ollama-smoke-2026-12-17.md",
+    "docs/task_packets/rua-ollama-smoke.json"
+  ],
+  "read_only_paths": [
+    "services/agent_runtime/workbench_agent_runtime/**",
+    "tests/unit/test_robot_use_agent.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "report records local temporary model/server environment and that executor/observer remain deterministic fakes",
+    "report distinguishes positive qwen3:0.6b smoke from negative qwen2.5:0.5b fail-closed control",
+    "report does not claim real simulator, hardware, general success rate or production dependency on Ollama"
+  ],
+  "commands": [
+    "python -m pytest tests/unit/test_robot_use_agent.py -q",
+    "python tools/scripts/check_task_packet.py docs/task_packets/rua-ollama-smoke.json",
+    "python tools/scripts/check_doc_references.py"
+  ],
+  "evidence": [
+    "docs/experiments/rua-ollama-smoke-2026-12-17.md",
+    "project support evidence rua/ollama_smoke_2026-12-17/results.json and ndjson traces"
+  ],
+  "stop_conditions": [
+    "requires claiming simulator or hardware results",
+    "requires committing model binaries or local Ollama installation into the repository"
+  ],
+  "max_iterations": 1,
+  "risks_and_fallbacks": [
+    "small local models may fail semantic preconditions; record observed outcomes and fail-closed behavior, do not retune until a favorable result appears"
+  ]
+}
