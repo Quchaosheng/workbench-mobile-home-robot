@@ -1,0 +1,85 @@
+{
+  "issue": 557,
+  "human_owner": "Quchaosheng",
+  "objective": "Check in a bounded fixed-map Nav2 configuration for the Revision D base whose footprint, inflation radius, speed limits and map revision are derived from hardware/mechanical/design-spec.json and the committed map, together with a configuration-only waypoint table and an offline resolver that refuses unknown, out-of-map, occupied, unknown-space and insufficient-clearance poses before a goal is sent.",
+  "decision_supported": "Whether the repository can state one reviewable Nav2 configuration whose safety-relevant numbers come from the spec rather than copied defaults, and whether a deployment override can only tighten the navigation speed bound.",
+  "allowed_paths": [
+    "robot/mobile_base/nav2/**",
+    "tests/unit/test_nav2_config.py",
+    "docs/task_packets/issue-557-nav2-config.json"
+  ],
+  "read_only_paths": [
+    "hardware/mechanical/design-spec.json",
+    "robot/mobile_base/maps/workbench_household_v0.2.yaml",
+    "robot/mobile_base/maps/workbench_household_v0.2.pgm",
+    "docs/decisions/ADR-0007-household-mvp-baseline.md",
+    "interfaces/examples/semantic-action-navigate.json",
+    "sim/worlds/workbench_household_v0.2.sdf",
+    "AGENTS.md"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "services/**",
+    "libs/**",
+    "hardware/**",
+    "sim/**"
+  ],
+  "input_refs": [
+    "hardware/mechanical/design-spec.json",
+    "robot/mobile_base/maps/workbench_household_v0.2.yaml",
+    "sim/worlds/workbench_household_v0.2.sdf",
+    "docs/decisions/ADR-0007-household-mvp-baseline.md",
+    "interfaces/examples/semantic-action-navigate.json",
+    "robot/mobile_base/README.md"
+  ],
+  "outputs": [
+    "robot/mobile_base/nav2/nav2_params.yaml",
+    "robot/mobile_base/nav2/navigation_limits.yaml",
+    "robot/mobile_base/nav2/waypoints.yaml",
+    "robot/mobile_base/nav2/tools/nav2_config.py",
+    "robot/mobile_base/nav2/README.md",
+    "tests/unit/test_nav2_config.py",
+    "docs/task_packets/issue-557-nav2-config.json"
+  ],
+  "acceptance": [
+    "nav2_params.yaml configures AMCL (map/odom/base_footprint, OmniMotionModel because chassis.holonomic_motion is true), BT navigator (base_link), DWB controller, local and global costmaps, map server, NavFn planner, smoother, behaviours, velocity smoother, collision monitor and lifecycle manager against the committed map",
+    "the footprint of both costmaps equals the enclosure width/depth from design-spec.json, robot_radius is absent, and the inflation radius is the spec-derived inscribed radius + moving_to_fixed clearance + one map cell = 0.318 m",
+    "DWB max_vel_x and max_speed_xy equal the 1.2 m/s ADR-0007/design-spec linear bound and max_vel_theta equals the configured angular default; the angular hard bound is derived from the wheel-speed limit (3.98 rad/s) and defaults are tightened to 1.0 rad/s",
+    "a deployment override may only tighten a bound; apply_override refuses a looser, negative, non-finite or unknown override",
+    "waypoints.yaml names every target_id in the map frame with a map revision and tolerance; resolve_waypoint refuses unknown, outside-map, occupied, unknown-space, insufficient-clearance and map-revision-mismatch cases with distinct NavigationOutcome codes and no dispatch side effect",
+    "runtime outcome vocabulary keeps missing_transform, localisation_stale, blocked_route, goal_rejected, timeout, cancelled and stopped distinct; no runtime claim is made for them",
+    "the offline validator passes on the committed configuration, fails on mutated footprints, inflation radii, speeds, TF frames, planner allow_unknown, initial pose, lifecycle list and map hash, and reports all Gazebo/TF/stop-bound/hardware evidence as NOT_EXECUTED",
+    "README.md records the blockers: no /scan producer, no steer-drive controller until #540, the base axis mismatch between FRAMES.md and the URDF module placement, and the map-versus-v0.2-world fixture layout mismatch"
+  ],
+  "commands": [
+    "python3 robot/mobile_base/nav2/tools/nav2_config.py",
+    "python3 robot/mobile_base/nav2/tools/nav2_config.py --json",
+    "python3 -m pytest tests/unit -k nav",
+    "python3 tools/scripts/sim_cli.py list",
+    "python3 -m ruff check robot/mobile_base/nav2 tests/unit/test_nav2_config.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-557-nav2-config.json",
+    "git diff --check"
+  ],
+  "evidence": [
+    "offline validator output: pass with map revision workbench-household-v0.2-map-1, footprint [0.27/0.26], inflation_radius 0.318, effective bounds 1.2 m/s and 1.0 rad/s, five resolved waypoints and NOT_EXECUTED list",
+    "pytest output for tests/unit/test_nav2_config.py (39 passed) and tests/unit -k nav (79 passed)",
+    "Task Packet validation passed and per-commit boundary check output",
+    "blocker notes in README.md with concrete map/world coordinate examples"
+  ],
+  "stop_conditions": [
+    "No range sensor exists on Revision D, so /scan has no producer and map -> odom localisation cannot be valid yet; adding a sensor is a description/perception decision outside this Task Packet",
+    "The DWB/behaviour choices assume the steer-drive controller (#540) consumes /cmd_vel; without it no command path exists",
+    "The Gazebo cases, TF trace and stop-bound measurement need a simulator and the controller; they remain NOT_EXECUTED and no launch wiring was added",
+    "Reconciling the map with the v0.2 world fixtures or changing the base axis convention belongs to the map/description owners; this packet does not edit robot/description/, sim/ or the maps",
+    "Any change to services/, interfaces/ or libs/ (for example making nav.localization_ok report source unavailable) exceeds this Task Packet"
+  ],
+  "data_classification": "repository-contract",
+  "model_policy": "external_allowed",
+  "risks_and_fallbacks": [
+    "Controller tuning values without a committed source (acceleration limits, critic weights, goal tolerances, particle counts) are marked ESTIMATE; only footprint, inflation, map/revision and speed bounds are anchor-checked",
+    "A failing map/world reconciliation will surface as a Gazebo collision rather than a config error; the mismatch is documented in README.md and the report instead of being hidden by editing the map",
+    "Adding the new config path under robot/mobile_base/nav2/ is not wired into docker/Makefile/Nav2 launch; integration review is required before it runs anywhere"
+  ]
+}

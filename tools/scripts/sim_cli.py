@@ -1103,8 +1103,15 @@ def _migration_command(args: argparse.Namespace) -> int:
     print(
         f"{'PASS' if report['ok'] else 'FAIL'}: {len(report['families'])} famil(ies); "
         f"authoritative from {report['authoritative_release']}, "
-        f"task_id entry points removed in {report['deprecation_release']}"
+        f"legacy task_id entry points scheduled for removal in {report['deprecation_release']} "
+        f"(project version {report['current_release']})"
     )
+    if report.get("deprecation_overdue"):
+        print(
+            f"DEPRECATION OVERDUE: the legacy task_id entry point is still present after "
+            f"{report['deprecation_release']} (project version {report['current_release']})",
+            file=sys.stderr,
+        )
     return 0 if report["ok"] else 1
 
 

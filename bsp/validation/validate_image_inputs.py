@@ -189,22 +189,31 @@ def validate_image_inputs(manifest: object, root: Path = ROOT) -> list[str]:
 
     groups: dict[str, dict] = {}
     unresolved = False
+    unresolved_fields: dict[str, list[str]] = {}
     for group_name in INPUT_GROUPS:
         group = inputs.get(group_name)
         if not isinstance(group, dict):
             errors.append(f"{group_name} input must be a mapping")
+            unresolved = True
+            unresolved_fields[group_name] = ["<missing group>"]
             continue
         groups[group_name] = group
         if set(group) != set(GROUP_FIELDS[group_name]):
             errors.append(f"{group_name} input requires the exact controlled fields")
+        missing = [field for field in GROUP_FIELDS[group_name] if field not in group]
+        group_unresolved = list(missing)
         for field, value in group.items():
             if field == "retrieval":
                 continue
             if not isinstance(value, str):
                 errors.append(f"{group_name}.{field} must be a string")
                 unresolved = True
-            else:
-                unresolved |= _unresolved(value)
+                group_unresolved.append(field)
+            elif _unresolved(value):
+                unresolved = True
+                group_unresolved.append(field)
+        if group_unresolved:
+            unresolved_fields[group_name] = sorted(set(group_unresolved))
 
     for group_name, field in DIGEST_FIELDS:
         group = groups.get(group_name)
@@ -274,6 +283,15 @@ def validate_image_inputs(manifest: object, root: Path = ROOT) -> list[str]:
     build_ready = manifest.get("build_ready") is True
     if build_ready and unresolved:
         errors.append("unresolved image inputs must block build_ready")
+        # Name each partially pinned input group, so a manifest that locks six
+        # groups while one placeholder remains says which group refused it.
+        for group_name in INPUT_GROUPS:
+            fields = unresolved_fields.get(group_name)
+            if fields:
+                errors.append(
+                    f"{group_name} input is unresolved ({', '.join(fields)}); "
+                    "every controlled input must be pinned before build_ready"
+                )
     if build_ready and errors:
         errors.append("invalid image inputs must block build_ready")
     if built_outputs and not build_ready:

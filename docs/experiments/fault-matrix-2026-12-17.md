@@ -31,7 +31,7 @@
 
 ## 结果（20 seeds/单元格）
 
-| 场景 | 策略 | FalseSuccess | Duplicate | RecoverySuccess | TaskCompletion | MissedCompletion | 平均回合 ms | 平均恢复 ms |
+| 场景 | 策略 | FalseSuccess | Duplicate | RecoverySuccess | TaskCompletion | MissedCompletion | 平均回合 ms | 已恢复回合平均 ms |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | none | executor_only | 0.00 | 0.00 | — | 1.00 | 0.00 | 1000 | — |
 | none | fixed_retry | 0.00 | 0.00 | — | 1.00 | 0.00 | 1000 | — |
@@ -54,6 +54,7 @@
 
 ## 读法与边界
 
+- `已恢复回合平均 ms`（JSON 字段 `mean_recovery_latency_ms`）只在 `recovered=True` 的回合上求均值，未恢复回合不计入；它不是所有可恢复回合的平均耗时。
 - `executor_only` / `fixed_retry` 的 FalseSuccess 与 Duplicate 体现只信执行器回报的风险。
 - `workbench` 在可恢复故障上以独立观测确认状态；`budget_exhausted` 上选择停止而非确认成功，
   代价是实际任务未完成（TaskCompletion=0），不会用拒绝一切来完成率换低误报。

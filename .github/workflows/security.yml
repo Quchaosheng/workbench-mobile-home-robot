@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "37 18 * * 1"
   workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Base ref for a manual dependency review"
+        required: false
+        default: "main"
 
 permissions:
   contents: read
@@ -68,7 +73,7 @@ jobs:
           category: /language:c-cpp
 
   dependency-review:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -78,3 +83,5 @@ jobs:
         with:
           fail-on-severity: high
           retry-on-snapshot-warnings: true
+          base-ref: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
+          head-ref: ${{ github.event.pull_request.head.sha || github.sha }}

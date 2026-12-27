@@ -340,20 +340,7 @@ class RobotUseAgent:
         try:
             yield
         finally:
-            sink = self._trace_sink
-            if sink is not None:
-                sink(
-                    {
-                        "run_id": run_id,
-                        "step_id": step_id,
-                        "action_id": action_id,
-                        "observation_id": observation_id,
-                        "phase": phase,
-                        "ts_ns": started_ns,
-                        "end_ns": time.monotonic_ns(),
-                        "pid": os.getpid(),
-                    }
-                )
+            self._emit_phase(run_id, step_id, action_id, observation_id, phase, started_ns, time.monotonic_ns())
 
     def run(
         self,

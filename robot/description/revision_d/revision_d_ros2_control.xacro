@@ -74,6 +74,23 @@
         <plugin>gz_ros2_control/GazeboSimSystem</plugin>
       </hardware>
 
+      <!-- Neck pan and tilt (Issue #548). The head is commanded only through the
+           two named neck controllers in revision_d_controllers.yaml. The joints
+           stay position-commanded with velocity feedback; the URDF <limit>
+           elements carry head.pan_deg = 160 total (+/-80 deg) and
+           head.tilt_deg = 6 total (+/-3 deg), which the joint trajectory
+           controllers validate a target against instead of clamping it. -->
+      <joint name="neck_pan_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"/>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="neck_tilt_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"/>
+        <state_interface name="velocity"/>
+      </joint>
+
       <joint name="lift_joint">
         <command_interface name="position"/>
         <state_interface name="position"/>

@@ -1,0 +1,92 @@
+{
+  "issue": 540,
+  "human_owner": "Quchaosheng",
+  "objective": "Add the workbench_mobile_base package: a ROS-free steer-drive kinematics and odometry core plus one chainable_controller_interface controller that maps a bounded geometry_msgs/Twist to the eight Revision D module interfaces, refuses over-limit/out-of-steer-range/non-finite commands instead of clamping, and integrates measured joint state into wheel odometry and odom -> base_footprint.",
+  "decision_supported": "Whether Revision D's four steer-drive modules have a reviewable command and odometry contract that fails closed on every rejected command, using parameterised module geometry rather than source coordinates, before any simulator or hardware run.",
+  "allowed_paths": [
+    "robot/mobile_base/workbench_mobile_base/**",
+    "tests/unit/test_steer_drive_controller.py",
+    "docs/task_packets/issue-540-steer-drive-controller.json"
+  ],
+  "read_only_paths": [
+    "hardware/mechanical/design-spec.json",
+    "robot/description/revision_d/revision_d.urdf.xacro",
+    "robot/description/revision_d/revision_d_ros2_control.xacro",
+    "robot/mobile_base/nav2/navigation_limits.yaml",
+    "docs/decisions/ADR-0007-household-mvp-baseline.md",
+    "Makefile",
+    ".github/workflows/colcon-motion.yml",
+    "AGENTS.md"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "robot/description/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**",
+    "services/**",
+    "libs/**",
+    "hardware/**"
+  ],
+  "input_refs": [
+    "hardware/mechanical/design-spec.json",
+    "robot/description/revision_d/revision_d.urdf.xacro",
+    "robot/description/revision_d/revision_d_ros2_control.xacro",
+    "robot/mobile_base/nav2/navigation_limits.yaml",
+    "docs/decisions/ADR-0007-household-mvp-baseline.md",
+    "robot/mobile_base/README.md"
+  ],
+  "outputs": [
+    "robot/mobile_base/workbench_mobile_base/CMakeLists.txt",
+    "robot/mobile_base/workbench_mobile_base/package.xml",
+    "robot/mobile_base/workbench_mobile_base/workbench_mobile_base.xml",
+    "robot/mobile_base/workbench_mobile_base/include/workbench_mobile_base/steer_drive_model.hpp",
+    "robot/mobile_base/workbench_mobile_base/include/workbench_mobile_base/steer_drive_controller.hpp",
+    "robot/mobile_base/workbench_mobile_base/src/steer_drive_model.cpp",
+    "robot/mobile_base/workbench_mobile_base/src/steer_drive_controller.cpp",
+    "robot/mobile_base/workbench_mobile_base/test/test_steer_drive_model.cpp",
+    "robot/mobile_base/workbench_mobile_base/config/steer_drive.yaml",
+    "robot/mobile_base/workbench_mobile_base/README.md",
+    "tests/unit/test_steer_drive_controller.py",
+    "docs/task_packets/issue-540-steer-drive-controller.json"
+  ],
+  "acceptance": [
+    "a bounded body Twist maps to one steering position and one drive velocity per configured module, and each wheel's contact velocity equals v + omega x r at its parameterised module position; a requested heading takes the shorter of the two rotations (including wheel reversal)",
+    "a steering target outside steer_limit is refused with steer_limit_exceeded and an empty command vector, never clamped; speed above max_linear_mps (on the twist magnitude, so diagonal is bounded too) or angular rate above max_angular_rps is refused with limit_exceeded; a non-finite field or unusable steering state is refused with invalid_command",
+    "a refusal writes zero drive velocity and holds measured steering through write_stop; the last accepted command is not cached or replayed",
+    "odometry integrates measured steering position and drive velocity only, never the command; missing, invalid, duplicate, unknown, non-finite or stale joint state marks the sample stale and leaves the pose untouched instead of integrating a zero twist",
+    "module geometry, joint names, wheel radius, steer limit, speed bounds and frames come from parameters in config/steer_drive.yaml, anchored to design-spec.json (track/wheelbase/wheel diameter/speeds), the URDF joint names and the same angular default as robot/mobile_base/nav2/navigation_limits.yaml; missing values fail on_init instead of defaulting",
+    "the controller is a controller_interface::ChainableControllerInterface exported by pluginlib as workbench_mobile_base/SteerDriveController, subscribes /cmd_vel, publishes /odom and odom -> base_footprint at publish_rate, and exports linear/x, linear/y and angular/z reference interfaces",
+    "the ROS-free core compiles with -Wall -Wextra -Wpedantic and its 29 gtest cases pass; the plugin compiles and links against a temporary Jazzy controller_interface 4.50.0 overlay with zero warnings"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit -k steer_drive",
+    "python3 -m pytest tests/unit -k \"steer_drive or nav\"",
+    "python3 -m ruff check robot/mobile_base/workbench_mobile_base tests/unit/test_steer_drive_controller.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-540-steer-drive-controller.json",
+    "colcon build --packages-select workbench_mobile_base",
+    "colcon test --packages-select workbench_mobile_base",
+    "make description-check",
+    "git diff --check"
+  ],
+  "evidence": [
+    "pytest output for tests/unit/test_steer_drive_controller.py (35 passed), which compiles and runs the 29 gtest cases via g++ and asserts their PASSED count",
+    "local CMake/CTest build: cmake configure and build succeeded with 0 warnings, ctest 1/1 passed, libworkbench_mobile_base.so linked and SteerDriveController lifecycle/update symbols present",
+    "Task Packet validation passed and per-commit boundary check output",
+    "explicit NOT_EXECUTED list: controller_manager load, Gazebo straight/rotate/diagonal/refused cases, odom ground-truth comparison, real hardware"
+  ],
+  "stop_conditions": [
+    "Gazebo Harmonic straight drive, rotate in place, diagonal drive and refused out-of-limit cases need a simulator and controller_manager run; this host has no Gazebo and no system ros2_control, so they remain NOT_EXECUTED and are not claimed",
+    "The plugin compiled against a temporary overlay but was never loaded; a runtime lifecycle/subscription/TF observation requires the full-stack image",
+    "robot/description/revision_d/revision_d_controllers.yaml and the launch file are outside this issue's allowed paths; wiring the controller into that controller set and the container COLCON_PACKAGES/workflow patterns is an integration follow-up",
+    "FRAMES.md declares base_link x forward while revision_d.urdf.xacro places track along x; this package mirrors the actual description geometry, and reconciling the facing convention belongs to the description owner",
+    "Any change under robot/control/, robot/description/, interfaces/, sim/, firmware/ or to safety topics exceeds this Task Packet"
+  ],
+  "data_classification": "repository-contract",
+  "model_policy": "external_allowed",
+  "risks_and_fallbacks": [
+    "The plugin was compiled locally only by downloading Jazzy controller_interface/hardware_interface/realtime_tools and dependencies to /tmp; the repository itself gained no dependency beyond package.xml and CMake declarations, and CI does not yet build it because COLCON_PACKAGES is outside the allowed paths",
+    "Odometry covariance values are modelled noise, not a measured error estimate; no ground-truth comparison was run",
+    "Module geometry mirrors the current description (x = track axis); if the description's facing convention is corrected, config/steer_drive.yaml coordinates must move with it"
+  ]
+}

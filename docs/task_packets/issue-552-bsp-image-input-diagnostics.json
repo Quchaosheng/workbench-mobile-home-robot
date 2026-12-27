@@ -1,0 +1,78 @@
+{
+  "issue": 552,
+  "human_owner": "Quchaosheng",
+  "objective": "Partial software slice for issue #552: make the fail-closed image input validator report one distinct unresolved-group diagnostic naming the open fields for a partially pinned manifest, cover missing/corrupted digest paths in tests, and reconcile BSP plans/docs with the still-BLOCKED carrier and MCU gates instead of pretending BSP-3/BSP-4 are ready to start.",
+  "decision_supported": "Partial slice only. Pinning JetPack/L4T/kernel versions, real SHA-256 digests, a kernel-config diff and a carrier device tree remains blocked on the BLOCKED carrier schematic/pinctrl freeze and on retrieving real vendor artifacts; no placeholder is replaced and no digest is invented. This slice improves the refusal evidence and records the blocked state honestly.",
+  "allowed_paths": [
+    "bsp/validation/validate_image_inputs.py",
+    "bsp/validation/README.md",
+    "bsp/IMPLEMENTATION_PLAN.md",
+    "bsp/linux/README.md",
+    "tests/unit/test_bsp_manifests.py",
+    "docs/task_packets/issue-552-bsp-image-input-diagnostics.json"
+  ],
+  "read_only_paths": [
+    "bsp/image/build-inputs.yaml",
+    "bsp/board-manifest.yaml",
+    "bsp/readiness.yaml",
+    "bsp/linux/robot_bsp.config",
+    "bsp/validation/check_readiness.py",
+    "bsp/validation/validate_manifests.py"
+  ],
+  "forbidden": [
+    "interfaces/**",
+    "firmware/**",
+    "robot/**",
+    "hardware/**",
+    "services/**"
+  ],
+  "input_refs": [
+    "bsp/image/build-inputs.yaml",
+    "bsp/board-manifest.yaml",
+    "bsp/readiness.yaml",
+    "bsp/linux/robot_bsp.config"
+  ],
+  "outputs": [
+    "bsp/validation/validate_image_inputs.py",
+    "bsp/validation/README.md",
+    "bsp/IMPLEMENTATION_PLAN.md",
+    "bsp/linux/README.md",
+    "tests/unit/test_bsp_manifests.py"
+  ],
+  "acceptance": [
+    "a manifest with build_ready true while any group still has a placeholder, missing controlled field or malformed digest is refused and names each unresolved group and its open fields",
+    "a pinned group is not reported unresolved while the remaining groups are; a missing digest field is named under its group",
+    "a corrupted retrieval digest and a leftover placeholder are both refused with distinct messages; the committed manifest remains valid as inputs_unresolved",
+    "BSP-3 and BSP-4 are recorded BLOCKED on BSP-1/BSP-2 closure rather than READY_TO_START, and bsp/linux/README states exactly which pinned inputs remain blocked and why",
+    "no JetPack/L4T/kernel version, SHA-256, kernel-config diff or device-tree source is invented or fetched, and no image/build/physical claim is made"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_bsp_manifests.py -q",
+    "python3 bsp/validation/validate_image_inputs.py",
+    "python3 bsp/validation/validate_manifests.py",
+    "python3 bsp/validation/check_readiness.py",
+    "python3 -m ruff check bsp/validation/validate_image_inputs.py tests/unit/test_bsp_manifests.py",
+    "python3 -m ruff format --check bsp/validation/validate_image_inputs.py tests/unit/test_bsp_manifests.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-552-bsp-image-input-diagnostics.json",
+    "git diff --check"
+  ],
+  "evidence": [
+    "38 passed in tests/unit/test_bsp_manifests.py, including the three new refusal cases",
+    "BSP image input validation passed; BSP manifest validation passed; BSP readiness validation passed",
+    "bsp/image/build-inputs.yaml is unchanged and remains status inputs_unresolved / build_ready false"
+  ],
+  "stop_conditions": [
+    "no vendor artifact may be downloaded or digest invented to pin jetpack/l4t/kernel",
+    "a device tree must not be written against guessed pins; BSP-GATE-CARRIER and BSP-GATE-MCU stay BLOCKED",
+    "do not promote BSP-GATE-IMAGE above NOT_EXECUTED without an image build record and boot capture",
+    "stop if pin values would require the carrier schematic or Hardware/Security owner approval"
+  ],
+  "max_iterations": 2,
+  "data_classification": "public repository configuration, documentation and deterministic validator tests; no vendor binaries or secrets",
+  "model_policy": "AI may strengthen the validator and correct stale plan status; Hardware/Security owners must supply the frozen carrier inputs and approve any pinned digest",
+  "risks_and_fallbacks": [
+    "the validator still cannot verify a network digest against bytes it did not retrieve; that is why retrieval records and local hashing remain required",
+    "partially pinned manifests are refused only when they claim build_ready; work-in-progress files stay valid as inputs_unresolved",
+    "rollback is reverting the diagnostic additions and the plan/README wording; pinned inputs were never changed"
+  ]
+}

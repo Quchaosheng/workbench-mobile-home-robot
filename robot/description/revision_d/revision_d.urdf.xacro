@@ -817,8 +817,8 @@
        declared. The controller list is a separate file so an unguarded
        trajectory path cannot be introduced by editing this model. -->
   <xacro:if value="${sim_gz}">
-    <xacro:include filename="${ros2_control_xacro}"/>
-    <xacro:revision_d_ros2_control controllers_yaml="${controllers_yaml}"/>
+    <xacro:include filename="$(arg ros2_control_xacro)"/>
+    <xacro:revision_d_ros2_control controllers_yaml="$(arg controllers_yaml)"/>
   </xacro:if>
 
 </robot>

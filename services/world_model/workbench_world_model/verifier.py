@@ -20,6 +20,7 @@ from workbench_contracts import (
     validate_observed_attributes,
 )
 
+from .appliance import DrumInteriorObservation
 from .reducer import WorldState
 
 _CANONICAL_STATE_HASH_PATTERN = re.compile(r"[0-9a-f]{64}")
@@ -89,11 +90,13 @@ INSPECTION_EVIDENCE_RULE_VERSION = "inspection-evidence-v1"
 WORKSPACE_CLEARANCE_RULE_VERSION = "workspace-clearance-v1"
 PARCEL_SORTING_RULE_VERSION = "parcel-sorting-v1"
 PARCEL_POLICY_RULE_VERSION = "parcel-policy-v2"
+BAG_IN_DRUM_RULE_VERSION = "bag-in-drum-v1"
 
 
 __all__ = [
     "NO_EVIDENCE_REF",
     "VerificationContext",
+    "verify_bag_in_drum",
     "verify_inspection_evidence",
     "verify_kit_contents",
     "verify_object_in_tray",
@@ -379,6 +382,7 @@ def _result(
     request_semantics: Mapping[str, object] | None = None,
     context: VerificationContext,
     supporting_attribute_keys: Mapping[str, set[str] | frozenset[str] | list[str] | tuple[str, ...]] | None = None,
+    extra_evidence_refs: list[str] | tuple[str, ...] | None = None,
 ) -> VerificationResult:
     if not isinstance(context, VerificationContext):
         raise TypeError("context must be a VerificationContext")
@@ -401,6 +405,10 @@ def _result(
     if supporting_attribute_keys:
         for reference in _attribute_evidence(state, supporting_attribute_keys):
             if reference not in evidence_refs:
+                evidence_refs.append(reference)
+    if extra_evidence_refs:
+        for reference in extra_evidence_refs:
+            if isinstance(reference, str) and reference and reference not in evidence_refs:
                 evidence_refs.append(reference)
     evidence_refs = evidence_refs or [NO_EVIDENCE_REF]
     semantics = {} if request_semantics is None else request_semantics
@@ -490,6 +498,163 @@ def verify_object_in_tray(
         verifier_kind="object_in_tray",
         request_semantics={"object_id": object_id, "tray_id": tray_id},
         context=context,
+    )
+
+
+def _rule_instant(value: object, label: str) -> datetime:
+    """Parse an RFC3339 instant for a verifier rule, refusing a naive timestamp."""
+
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a non-empty RFC3339 timestamp")
+    text = value.strip()
+    try:
+        parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError as exc:
+        raise ValueError(f"{label} is not an RFC3339 timestamp: {value!r}") from exc
+    if parsed.tzinfo is None:
+        raise ValueError(f"{label} must carry a timezone offset: {value!r}")
+    return parsed
+
+
+def verify_bag_in_drum(
+    state: WorldState,
+    task_id: str,
+    bag_id: str,
+    drum_id: str = "washer_drum",
+    *,
+    context: VerificationContext,
+    place_completed_at: str | None = None,
+    place_action_id: str | None = None,
+    interior_observation: DrumInteriorObservation | None = None,
+) -> VerificationResult:
+    """Confirm a bag is in the appliance drum only after a fresh interior observation.
+
+    Issue #583's confirmation rule: a ``place`` ActionResult, or a world-state
+    location derived from it, is never enough on its own. Confirmation requires a
+    drum-interior observation that **follows** the place, is correlated to the
+    place action when one is named, and reports the bag present. A missing, stale,
+    future-dated or contradicting interior observation refuses or refutes rather
+    than confirming.
+    """
+
+    if not isinstance(bag_id, str) or not bag_id.strip() or not isinstance(drum_id, str) or not drum_id.strip():
+        raise ValueError("bag_id and drum_id must be non-empty")
+    if interior_observation is not None and not isinstance(interior_observation, DrumInteriorObservation):
+        raise TypeError("interior_observation must be a DrumInteriorObservation")
+    if place_action_id is not None and (not isinstance(place_action_id, str) or not place_action_id.strip()):
+        raise ValueError("place_action_id must be a non-empty string when supplied")
+    expected_location = f"in:{drum_id}"
+    hypotheses = list(getattr(state, "entity_location_hypotheses", {}).get(bag_id, ()))
+    unresolved = len(hypotheses) > 1 and expected_location in hypotheses
+    actual_location = state.entity_locations.get(bag_id)
+    extra_refs = list(interior_observation.evidence_refs) if interior_observation is not None else []
+
+    claim = f"{bag_id} inside {drum_id}"
+    if actual_location is None:
+        outcome = (
+            VerificationStatus.INSUFFICIENT_EVIDENCE,
+            ReasonCode.TARGET_NOT_OBSERVED,
+            RecoveryHint.RE_OBSERVE,
+            f"{claim}: never observed",
+        )
+    elif unresolved:
+        outcome = (
+            VerificationStatus.INSUFFICIENT_EVIDENCE,
+            ReasonCode.EVIDENCE_CONFLICTING,
+            RecoveryHint.RE_OBSERVE,
+            f"{claim}: conflicting observations {hypotheses}",
+        )
+    elif actual_location != expected_location:
+        outcome = (
+            VerificationStatus.REFUTED,
+            ReasonCode.GOAL_NOT_SATISFIED,
+            RecoveryHint.RETRY_ACTION,
+            f"{claim}: found at {actual_location}",
+        )
+    elif not state.entity_evidence_refs.get(bag_id):
+        outcome = (
+            VerificationStatus.INSUFFICIENT_EVIDENCE,
+            ReasonCode.EVIDENCE_MISSING,
+            RecoveryHint.RE_OBSERVE,
+            f"{claim}: relation has no evidence",
+        )
+    elif interior_observation is None:
+        outcome = (
+            VerificationStatus.INSUFFICIENT_EVIDENCE,
+            ReasonCode.EVIDENCE_MISSING,
+            RecoveryHint.RE_OBSERVE,
+            f"{claim}: no fresh drum-interior observation followed the place; "
+            "a place ActionResult alone is never enough",
+        )
+    elif place_completed_at is None:
+        outcome = (
+            VerificationStatus.INSUFFICIENT_EVIDENCE,
+            ReasonCode.EVIDENCE_MISSING,
+            RecoveryHint.RE_OBSERVE,
+            f"{claim}: the place completion instant was not supplied, "
+            "so the interior observation cannot be shown to follow it",
+        )
+    else:
+        place_instant = _rule_instant(place_completed_at, "place_completed_at")
+        interior_instant = _rule_instant(interior_observation.observed_at, "interior_observation.observed_at")
+        verified_instant = _rule_instant(context.verified_at, "context.verified_at")
+        if place_action_id is not None and interior_observation.follows_action_id != place_action_id:
+            outcome = (
+                VerificationStatus.INSUFFICIENT_EVIDENCE,
+                ReasonCode.EVIDENCE_MISSING,
+                RecoveryHint.RE_OBSERVE,
+                f"{claim}: interior observation follows action {interior_observation.follows_action_id!r}, "
+                f"not the place action {place_action_id!r}",
+            )
+        elif interior_instant <= place_instant:
+            outcome = (
+                VerificationStatus.INSUFFICIENT_EVIDENCE,
+                ReasonCode.STALE_OBSERVATION,
+                RecoveryHint.RE_OBSERVE,
+                f"{claim}: drum-interior observation at {interior_observation.observed_at} does not follow the place",
+            )
+        elif interior_instant > verified_instant:
+            outcome = (
+                VerificationStatus.INSUFFICIENT_EVIDENCE,
+                ReasonCode.STALE_OBSERVATION,
+                RecoveryHint.RE_OBSERVE,
+                f"{claim}: drum-interior observation at {interior_observation.observed_at} is later than the "
+                "verification instant",
+            )
+        elif not interior_observation.contains_bag:
+            outcome = (
+                VerificationStatus.REFUTED,
+                ReasonCode.GOAL_NOT_SATISFIED,
+                RecoveryHint.RETRY_ACTION,
+                f"{claim}: the fresh drum-interior observation reports no bag in the drum",
+            )
+        else:
+            outcome = (
+                VerificationStatus.CONFIRMED,
+                ReasonCode.GOAL_SATISFIED,
+                RecoveryHint.NONE,
+                f"{claim}: confirmed by a fresh drum-interior observation after the place",
+            )
+    status, reason_code, recovery_hint, resolved_claim = outcome
+    return _result(
+        state,
+        task_id,
+        resolved_claim,
+        status,
+        reason_code,
+        recovery_hint,
+        BAG_IN_DRUM_RULE_VERSION,
+        {bag_id},
+        verifier_kind="bag_in_drum",
+        request_semantics={
+            "bag_id": bag_id,
+            "drum_id": drum_id,
+            "place_action_id": place_action_id,
+            "place_completed_at": place_completed_at,
+            "interior_observation_id": (None if interior_observation is None else interior_observation.observation_id),
+        },
+        context=context,
+        extra_evidence_refs=extra_refs,
     )
 
 

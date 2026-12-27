@@ -53,6 +53,15 @@ MAX_SLOW_RECEIVER_FRAMES = 5000
 MAX_TOTAL_DURATION_MS = 120_000
 MAX_STAGE_DURATION_MS = 30_000
 MAX_STATS_SAMPLES = 100_000
+# A saturation receiver must hold the whole burst: the driver loops accepted
+# frames back through netif_rx() while producer threads hold the GIL, so the
+# Python receiver can be starved until every producer finishes.  The per-frame
+# allowance leaves headroom above the observed CAN skb truesize (~373 bytes on
+# the CI kernel) and is capped so an oversized profile cannot request unbounded
+# kernel memory.
+SATURATION_RECEIVE_BYTES_PER_FRAME = 1024
+MIN_SATURATION_RECEIVE_BUFFER_BYTES = 512 * 1024
+MAX_SATURATION_RECEIVE_BUFFER_BYTES = 32 * 1024 * 1024
 
 
 @dataclasses.dataclass(frozen=True)
@@ -299,6 +308,12 @@ def _baseline_payload(profile: StressProfile) -> dict[str, Any]:
 FRAME = struct.Struct("=IB3x8s")
 SATURATION_RESERVED_TAIL = b"\0" * 4
 
+# CPython does not export these Linux-only socket options.  They are part of
+# the asm-generic ABI (SO_RCVBUFFORCE=33, SO_MEMINFO=55); the privileged
+# wbcan probe is Linux-only.
+SO_RCVBUFFORCE = getattr(socket, "SO_RCVBUFFORCE", 33)
+SO_MEMINFO = getattr(socket, "SO_MEMINFO", 55)
+
 
 def decode_saturation_frame(raw_frame: bytes, expected_ids: set[int]) -> tuple[int, int] | None:
     """Decode only a canonical saturation frame; reject corrupt reserved bytes."""
@@ -309,6 +324,78 @@ def decode_saturation_frame(raw_frame: bytes, expected_ids: set[int]) -> tuple[i
     if can_id not in expected_ids or length != 8 or payload[4:] != SATURATION_RESERVED_TAIL:
         return None
     return can_id, int.from_bytes(payload[:4], "big")
+
+
+def saturation_receive_buffer_bytes(producer_count: int, frames_per_producer: int) -> int:
+    """Return the receiver socket buffer required for the declared burst.
+
+    ``exercise_multi_producer_saturation`` asserts lossless delivery of
+    ``producer_count * frames_per_producer`` loopback frames.  The driver
+    enqueues every accepted frame on the receiving socket from the sending
+    syscall's softirq context, while the Python receiver thread competes for
+    the GIL with the producer threads.  Without a receiver buffer that holds
+    the whole burst, the kernel drops frames at the socket queue and the stage
+    reports a harness-side capacity limit as a driver accounting failure.
+    """
+
+    burst = producer_count * frames_per_producer
+    allowance = burst * SATURATION_RECEIVE_BYTES_PER_FRAME
+    return min(MAX_SATURATION_RECEIVE_BUFFER_BYTES, max(MIN_SATURATION_RECEIVE_BUFFER_BYTES, allowance))
+
+
+def read_socket_drops(can_socket: socket.socket) -> int | None:
+    """Return SK_MEMINFO_DROPS for a socket, or None when the kernel omits it.
+
+    Linux returns the socket memory fields as a u32 array whose last element
+    is the drop counter in every layout that includes it; the kernel trims the
+    reply to its own array size.  Only a reply with at least the eight baseline
+    fields is treated as a drop counter rather than an unknown layout.
+    """
+
+    try:
+        raw = can_socket.getsockopt(socket.SOL_SOCKET, SO_MEMINFO, 64)
+    except OSError:
+        return None
+    if len(raw) < 8 * 4 or len(raw) % 4:
+        return None
+    return struct.unpack(f"{len(raw) // 4}I", raw)[-1]
+
+
+def provision_saturation_receiver(
+    can_socket: socket.socket,
+    producer_count: int,
+    frames_per_producer: int,
+) -> dict[str, int | bool]:
+    """Size a saturation receiver socket for the whole declared burst.
+
+    SO_RCVBUFFORCE bypasses net.core.rmem_max when the caller holds
+    CAP_NET_ADMIN, which the privileged probe already needs for module
+    reloads.  Where that capability is missing the fallback SO_RCVBUF may be
+    clamped; the resulting buffer is checked so an undersized environment fails
+    loudly instead of relying on scheduler luck.
+    """
+
+    required = saturation_receive_buffer_bytes(producer_count, frames_per_producer)
+    forced = False
+    try:
+        can_socket.setsockopt(socket.SOL_SOCKET, SO_RCVBUFFORCE, required)
+        forced = True
+    except OSError:
+        pass
+    if not forced:
+        can_socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, required)
+    effective = can_socket.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
+    if effective < required:
+        raise AssertionError(
+            "multi-producer saturation receiver buffer "
+            f"({effective} bytes) is below the {required}-byte declared burst envelope; "
+            "grant CAP_NET_ADMIN or raise net.core.rmem_max before running the probe"
+        )
+    return {
+        "receive_buffer_required_bytes": required,
+        "receive_buffer_bytes": effective,
+        "receive_buffer_forced": forced,
+    }
 
 
 ALLOWED_STATES = {
@@ -978,6 +1065,8 @@ class Probe:
         unexpected_frames = 0
         receiver = self.raw_socket()
         receiver.setblocking(False)
+        before_stats = self.netdev_stats()
+        buffer_details = provision_saturation_receiver(receiver, producer_count, frames_per_producer)
 
         def produce(can_id: int) -> None:
             nonlocal remaining
@@ -1055,12 +1144,22 @@ class Probe:
         )
         try:
             self.run_threads(receiver_thread, *producer_threads)
+            receiver_drops = read_socket_drops(receiver)
+            driver_rx_dropped = self.netdev_stats()["rx_dropped"] - before_stats["rx_dropped"]
         finally:
             receiver.close()
 
         metrics = analyze_delivery(sent, received, arrivals, frames_per_producer, producer_started)
+        receiver_evidence = {
+            **buffer_details,
+            "receiver_drops": receiver_drops,
+            "driver_rx_dropped": driver_rx_dropped,
+        }
         if unexpected_frames:
-            raise AssertionError(f"multi-producer receiver observed {unexpected_frames} unexpected frame(s)")
+            raise AssertionError(
+                f"multi-producer receiver observed {unexpected_frames} unexpected frame(s); "
+                f"receiver={receiver_evidence}"
+            )
         failures = [
             producer
             for producer in metrics
@@ -1069,15 +1168,22 @@ class Probe:
             or producer["longest_no_progress_ms"] > max_no_progress_ms
             or any(producer[name] for name in ("lost", "duplicate", "unexpected"))
         ]
-        if failures:
-            raise AssertionError(f"multi-producer saturation accounting failed: {failures}")
-        return {
+        if failures or driver_rx_dropped or (receiver_drops or 0):
+            raise AssertionError(
+                f"multi-producer saturation accounting failed: {failures}; receiver={receiver_evidence}"
+            )
+        details: dict[str, Any] = {
             "producer_count": producer_count,
             "frames_per_producer": frames_per_producer,
             "max_no_progress_ms": max_no_progress_ms,
             "unexpected_frames": unexpected_frames,
             "producers": metrics,
+            **buffer_details,
+            "driver_rx_dropped": driver_rx_dropped,
         }
+        if receiver_drops is not None:
+            details["receiver_drops"] = receiver_drops
+        return details
 
     def _assert_fresh_device(self) -> None:
         fields = self.status()
@@ -1737,6 +1843,21 @@ def _validate_saturation_details(details: object, profile: StressProfile | None 
     _integer(unexpected_frames, "saturation unexpected_frames")
     if unexpected_frames:
         raise ValueError("saturation report contains unexpected frames")
+    required_buffer = saturation_receive_buffer_bytes(producer_count, frame_count)
+    for name in ("receive_buffer_bytes", "receive_buffer_required_bytes", "driver_rx_dropped"):
+        _integer(details.get(name), f"saturation {name}")
+    if details["receive_buffer_required_bytes"] != required_buffer:
+        raise ValueError("saturation receive buffer requirement does not match the selected profile")
+    if details["receive_buffer_bytes"] < required_buffer:
+        raise ValueError("saturation receiver buffer is below the required burst envelope")
+    if "receive_buffer_forced" in details and not isinstance(details["receive_buffer_forced"], bool):
+        raise ValueError("saturation receive_buffer_forced must be a boolean")
+    if details["driver_rx_dropped"]:
+        raise ValueError("saturation evidence observed driver receive drops")
+    if "receiver_drops" in details:
+        _integer(details["receiver_drops"], "saturation receiver_drops")
+        if details["receiver_drops"]:
+            raise ValueError("saturation evidence observed receiver socket drops")
     if not isinstance(producers, list) or len(producers) != producer_count:
         raise ValueError("saturation report must contain one result per producer")
     can_ids: set[str] = set()

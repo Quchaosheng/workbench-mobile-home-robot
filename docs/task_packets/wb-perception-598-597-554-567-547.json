@@ -1,0 +1,121 @@
+{
+  "issue": "wb-perception-backlog-598-597-554-567-547",
+  "issues": [598, 597, 554, 567, 547],
+  "human_owner": "Quchaosheng",
+  "objective": "Close the repository-local P1 perception slices for camera timestamp discipline (#598), bounded entity association (#597) and the calibration producer with expiry-aware ingestion (#554), plus the bounded appliance second-source adapter (#567, partial) and the bounded map loader/staleness slice (#547, partial), without touching interfaces, contracts, the World Model verifier, robot control or firmware.",
+  "decision_supported": "Can a real camera source be timestamped, associated, calibrated and aged from recorded evidence inside services/perception, with every refusal exercised by tests and every synthetic run labelled simulated?",
+  "allowed_paths": [
+    "services/perception/**",
+    "hardware/calibration/**",
+    "robot/mobile_base/maps/**",
+    "tests/unit/**",
+    "tests/integration/**",
+    "docs/task_packets/**"
+  ],
+  "read_only_paths": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/world_model/**",
+    "tools/scripts/**",
+    "libs/kernel/**",
+    "sim/worlds/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "docs/project-management/**"
+  ],
+  "input_refs": [
+    "AGENTS.md",
+    "services/perception/workbench_perception/ingestion.py",
+    "interfaces/json_schema/observation.schema.json",
+    "docs/algorithms/world-model.md",
+    "robot/mobile_base/maps/workbench_household_v0.2.yaml",
+    "sim/worlds/workbench_household_v0.2.sdf"
+  ],
+  "outputs": [
+    "services/perception/workbench_perception/timestamping.py",
+    "services/perception/workbench_perception/association.py",
+    "services/perception/workbench_perception/calibration.py",
+    "services/perception/workbench_perception/appliance.py",
+    "services/perception/workbench_perception/ingestion.py",
+    "hardware/calibration/produce_calibration.py",
+    "hardware/calibration/captures/simulated_camera_01_v1.json",
+    "hardware/calibration/produced/simulated_camera_01_v1/record.json",
+    "hardware/calibration/produced/simulated_camera_01_v1/evidence.json",
+    "robot/mobile_base/maps/map_loader.py",
+    "robot/mobile_base/maps/workbench_household_v0.2.yaml",
+    "tests/unit/test_camera_timestamping.py",
+    "tests/unit/test_entity_association.py",
+    "tests/unit/test_calibration_pipeline.py",
+    "tests/unit/test_appliance_observation.py",
+    "tests/unit/test_mobile_base_map.py",
+    "tests/integration/test_camera_timing.py",
+    "tests/integration/test_entity_association.py",
+    "tests/integration/test_calibration_pipeline.py",
+    "tests/integration/test_appliance_second_source.py"
+  ],
+  "acceptance": [
+    "#598: the camera bridge stamps observations from monotonic arrival time, keeps the driver timestamp in the evidence reference and states its basis in source, reorders inside the window, refuses excessive regressions and late frames with named reasons before ingest, and reports one jitter/drop statistics shape shared by simulated and hardware-labelled runs.",
+    "#598: unit and integration tests cover the reordered pair, the excessive-backwards refusal and the late frame; every run is labelled SIMULATED and no hardware jitter is claimed.",
+    "#597: the matcher matches within the spatial bound with class agreement, derives deterministic ids, refuses ambiguous pairs and ambiguous matches visibly, consults the injected World Model aging policy (lost_after_s), records one decision per detection, and writes no WorldState.",
+    "#597: integration scenarios show a carried object as one entity with two location hypotheses and a second identical object as two entities; an ambiguous pair never reaches the sink.",
+    "#554: one command fits pinhole intrinsics and the camera-to-target rigid transform from a recorded capture, reproduces identical record bytes, and emits an evidence document with capture/record digests, residual, sample count, view count, coverage and expiry under the unchanged CalibrationRecord shape.",
+    "#554: expiry is refused by ObservationIngestionAdapter; absent, expired and wrong-camera revisions are each exercised; revision collisions are refused rather than overwritten; a simulated bundle cannot be promoted to physical.",
+    "#567 (partial): an appliance report becomes a contract-valid Observation with distinct source, timestamp, confidence and per-attribute belief/source metadata; malformed, oversized and unknown-entity reports are refused with named reasons; an appliance that stops reporting ages to stale then lost under appliance-owned bounds; the adapter is read-only toward the appliance.",
+    "#547 (partial): the committed map loads under byte ceilings, a rewritten image fails the digest check, a mismatched cited revision is refused, and staleness is reported against a caller-supplied instant; no dynamic-obstacle or path-safety claim is made.",
+    "No changes under interfaces/, libs/contracts/, services/world_model/, robot/control/ or firmware/; all synthetic evidence is labelled simulated and no physical calibration, hardware jitter or external appliance is claimed."
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit -k \"timestamp or reorder\" -q",
+    "python3 -m pytest tests/integration -k camera_timing -q",
+    "python3 -m pytest tests/unit -k \"association or identity\" -q",
+    "python3 -m pytest tests/integration -k association -q",
+    "python3 -m pytest tests/unit -k calibration -q",
+    "python3 -m pytest tests/integration/test_calibration_pipeline.py -q",
+    "python3 -m pytest tests/unit -k \"observation or appliance\" -q",
+    "python3 -m pytest tests/integration/test_appliance_second_source.py -q",
+    "python3 -m pytest tests/unit -k \"map or localization\" -q",
+    "python3 -m pytest tests/integration/test_observation_ingestion.py -q",
+    "python3 hardware/calibration/produce_calibration.py",
+    "python3 -m ruff check services/perception/workbench_perception tests/unit/test_camera_timestamping.py tests/unit/test_entity_association.py tests/unit/test_calibration_pipeline.py tests/unit/test_appliance_observation.py tests/unit/test_mobile_base_map.py tests/integration/test_camera_timing.py tests/integration/test_entity_association.py tests/integration/test_calibration_pipeline.py tests/integration/test_appliance_second_source.py hardware/calibration/produce_calibration.py hardware/calibration/tools/generate_simulated_capture.py robot/mobile_base/maps/map_loader.py",
+    "python3 -m ruff format --check services/perception/workbench_perception tests/unit/test_camera_timestamping.py tests/unit/test_entity_association.py tests/unit/test_calibration_pipeline.py tests/unit/test_appliance_observation.py tests/unit/test_mobile_base_map.py tests/integration/test_camera_timing.py tests/integration/test_entity_association.py tests/integration/test_calibration_pipeline.py tests/integration/test_appliance_second_source.py hardware/calibration/produce_calibration.py hardware/calibration/tools/generate_simulated_capture.py robot/mobile_base/maps/map_loader.py",
+    "python3 tools/scripts/validate_contracts.py",
+    "python3 tools/scripts/validate_scenarios.py",
+    "python3 tools/scripts/check_context.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/wb-perception-598-597-554-567-547.json",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "pytest output for tests/unit -k \"timestamp or reorder\" and tests/integration -k camera_timing",
+    "pytest output for tests/unit -k \"association or identity\" and tests/integration -k association",
+    "pytest output for tests/unit -k calibration, tests/integration/test_calibration_pipeline.py and tests/integration/test_observation_ingestion.py",
+    "pytest output for tests/unit -k \"observation or appliance\" and tests/integration/test_appliance_second_source.py (two passed, one xfail documenting the blocked cross-source conflict criterion)",
+    "pytest output for tests/unit -k \"map or localization\"",
+    "produce_calibration.py JSON summary: revision cal-camera-01-pinhole-eye-in-hand-v1-4a71139d9ea3, reprojection residual 0.29078168 px, transform residual 0.000309515 m, record sha256 b6895c593690789fbbd06674b3068994808f20d3ab39e58d851cdc2bd3a6cf15",
+    "Task Packet validation output",
+    "ruff check and ruff format --check output",
+    "validate_contracts.py, validate_scenarios.py and check_context.py output"
+  ],
+  "stop_conditions": [
+    "Any change would be required under interfaces/, libs/contracts/, services/world_model/, robot/control/, firmware/ or tools/scripts/: #599 open-vocabulary enum, #567 cross-source conflict reporting, #546 detector enum, and #547 run-artifact citation/verifier pose check stay out of this packet and are reported as blocked or separate drafts.",
+    "A physical calibration requires a repeatable fixture, a physical target and instruments; none is available here, so only the simulated bundle is produced and physical calibration stays NOT_EXECUTED.",
+    "An appliance integration would require an account, a cloud dependency or network access; the adapter only parses a supplied report document and is read-only toward the appliance.",
+    "A real open-vocabulary detector would require recorded frames, a model choice within the 8 GB target and a contract detector value; #546 stays blocked on #599 and the recording/model decisions.",
+    "MCAP recording would require the mcap Python dependency and a Gazebo sensor stream; both are unavailable here, so #545 stays blocked.",
+    "No hardware jitter, hardware timestamp ordering, physical residual or live appliance behaviour is claimed; every such column remains simulated or NOT_EXECUTED."
+  ],
+  "max_iterations": 3,
+  "data_classification": "Repository-local Python, JSON, YAML, PGM and Markdown. No credentials, personal data or external assets; captures are synthetic.",
+  "model_policy": "Deterministic pure-Python fitting, parsing and replay with injected clocks; no model inference, GPU allocation or network access is added.",
+  "risks_and_fallbacks": [
+    "The calibration fit uses a pinhole model without distortion and a single extrinsic mounting view for the transform; real lens distortion and hand-eye motion are not modelled and are stated in hardware/calibration/README.md.",
+    "The timestamp bridge holds the tail until flush; a caller that never flushes loses the last frame(s). The API documents flush() as the end-of-run call and tests cover it.",
+    "Entity ids are derived from run_id, class, observed_at and quantised position, so moving an object in one jump beyond the match radius creates a new id; the carried-object scenario uses continuous detections, which is the documented rule.",
+    "Evaluation of the appliance conflict criterion is blocked by missing World Model support; the xfail test fails loudly (strict) if the expected attribute-hypothesis view is added without revisiting this packet.",
+    "Map generation remains hand-derived from the #542 world; the loader verifies the digest and staleness but does not regenerate the PGM. A future generator would make derivation reproducible.",
+    "Rollback is a revert of this commit: the new modules are additive except the optional calibration_expiries keyword on ObservationIngestionAdapter and the added sidecar staleness metadata, both backward compatible."
+  ]
+}

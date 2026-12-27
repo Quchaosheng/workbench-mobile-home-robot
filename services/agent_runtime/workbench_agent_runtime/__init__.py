@@ -56,9 +56,20 @@ from .robot_use_agent import (
     parse_tool_proposal,
     verify_at_destination,
 )
+from .viewpoint_retry import (
+    ENUMERATED_VIEWPOINT_CHANGES,
+    PoseDelta,
+    ViewpointAttemptRecord,
+    ViewpointChange,
+    ViewpointController,
+    ViewpointError,
+    ViewpointMoveResult,
+    ViewpointPose,
+)
 
 __all__ = [
     "AGENT_TRACE_PHASES",
+    "ENUMERATED_VIEWPOINT_CHANGES",
     "ActionAdapter",
     "AgentTraceRecorder",
     "EnvironmentObservation",
@@ -77,6 +88,7 @@ __all__ = [
     "ObservationPort",
     "ObservationSample",
     "OllamaModelProvider",
+    "PoseDelta",
     "PostActionError",
     "PostActionLoop",
     "PostActionPolicy",
@@ -93,6 +105,12 @@ __all__ = [
     "StopRequestStatus",
     "ToolProposalProvider",
     "ToolStepRecord",
+    "ViewpointAttemptRecord",
+    "ViewpointChange",
+    "ViewpointController",
+    "ViewpointError",
+    "ViewpointMoveResult",
+    "ViewpointPose",
     "build_clear_workspace_plan",
     "build_inspection_plan",
     "build_kitting_plan",

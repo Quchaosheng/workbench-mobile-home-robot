@@ -1,0 +1,67 @@
+# Steer-drive controller configuration for Revision D (Issue #540).
+#
+# Geometry is anchored to the description and mechanical spec, not hand-picked:
+#   module x = +/- chassis.track/2     (460 mm track -> +/-0.23 m)
+#   module y = +/- chassis.wheelbase/2 (390 mm wheelbase -> +/-0.195 m)
+#   wheel_radius = chassis.wheel_diameter_mm / 2000 = 0.070 m
+#   steer_limit = pi, because chassis.steering_range_deg is continuous 360 deg;
+#                 every shorter rotation is reachable and the controller still
+#                 refuses a tighter configured limit rather than clamping.
+#   max_linear_mps = chassis.maximum_navigation_speed_mps = 1.2 m/s (ADR-0007 safe speed, ESTIMATE)
+#   max_angular_rps = 1.0 rad/s, the same tight deployment default as
+#                 robot/mobile_base/nav2/navigation_limits.yaml; the derived
+#                 wheel-speed cap is 3.98 rad/s.
+#
+# The coordinates mirror revision_d.urdf.xacro: track lies along base_link x and
+# wheelbase along y. See the axis note in robot/mobile_base/nav2/README.md; the
+# description's facing convention must be reconciled before any Gazebo claim.
+#
+# The module pose values are the *module* positions on base_link. The URDF
+# mount origin is at z=0.095 m; planar kinematics needs only x/y.
+#
+# To run with the Revision D controller set, merge this controller_manager entry
+# into revision_d_controllers.yaml (or pass both parameter files to the spawner)
+# and load `steer_drive_controller` after `joint_state_broadcaster`. No existing
+# controller is modified by this package.
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    steer_drive_controller:
+      type: workbench_mobile_base/SteerDriveController
+
+steer_drive_controller:
+  ros__parameters:
+    wheels:
+      - drive_module_front_left
+      - drive_module_front_right
+      - drive_module_rear_left
+      - drive_module_rear_right
+    wheels.drive_module_front_left.x: -0.23
+    wheels.drive_module_front_left.y: -0.195
+    wheels.drive_module_front_left.steer_joint: drive_module_front_left_steering_joint
+    wheels.drive_module_front_left.drive_joint: drive_module_front_left_drive_joint
+    wheels.drive_module_front_right.x: 0.23
+    wheels.drive_module_front_right.y: -0.195
+    wheels.drive_module_front_right.steer_joint: drive_module_front_right_steering_joint
+    wheels.drive_module_front_right.drive_joint: drive_module_front_right_drive_joint
+    wheels.drive_module_rear_left.x: -0.23
+    wheels.drive_module_rear_left.y: 0.195
+    wheels.drive_module_rear_left.steer_joint: drive_module_rear_left_steering_joint
+    wheels.drive_module_rear_left.drive_joint: drive_module_rear_left_drive_joint
+    wheels.drive_module_rear_right.x: 0.23
+    wheels.drive_module_rear_right.y: 0.195
+    wheels.drive_module_rear_right.steer_joint: drive_module_rear_right_steering_joint
+    wheels.drive_module_rear_right.drive_joint: drive_module_rear_right_drive_joint
+    wheel_radius: 0.070
+    steer_limit: 3.141592653589793
+    max_linear_mps: 1.2
+    max_angular_rps: 1.0
+    state_timeout_s: 0.2
+    cmd_vel_timeout_s: 0.5
+    odom_frame: odom
+    base_frame: base_footprint
+    publish_rate: 50.0
+    cmd_vel_topic: /cmd_vel
+    odom_topic: /odom

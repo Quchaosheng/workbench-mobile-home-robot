@@ -1,0 +1,82 @@
+{
+  "issue": 548,
+  "human_owner": "Quchaosheng",
+  "objective": "Expose the Revision D neck pan and tilt axes through two named single-joint position-interface controllers with URDF-declared limits and ros2_control command/state interfaces, wired into the Gazebo launch, while refusing to declare a tool actuator controller that has no modelled joint or electrical interface.",
+  "decision_supported": "Whether the head can be commanded through explicit named controllers limited by head.pan_deg and head.tilt_deg without opening a generic joint-group entry, and whether the tool actuator gap is recorded instead of being papered over with a controller over a non-existent joint.",
+  "allowed_paths": [
+    "robot/description/revision_d/**",
+    "tests/unit/test_revision_d_description.py",
+    "docs/task_packets/issue-548-neck-controllers.json"
+  ],
+  "read_only_paths": [
+    "hardware/mechanical/design-spec.json",
+    "AGENTS.md",
+    "robot/control/**",
+    "interfaces/**",
+    "services/agent_runtime/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "hardware/**",
+    "interfaces/**",
+    "services/**",
+    "libs/**",
+    "sim/**"
+  ],
+  "input_refs": [
+    "hardware/mechanical/design-spec.json",
+    "robot/description/revision_d/revision_d.urdf.xacro",
+    "robot/description/revision_d/revision_d_ros2_control.xacro",
+    "robot/description/revision_d/revision_d_controllers.yaml",
+    "robot/description/revision_d/launch/revision_d.launch.py",
+    "robot/description/revision_d/tools/validate_description.py",
+    "tests/unit/test_revision_d_description.py"
+  ],
+  "outputs": [
+    "robot/description/revision_d/revision_d.urdf.xacro",
+    "robot/description/revision_d/revision_d_ros2_control.xacro",
+    "robot/description/revision_d/revision_d_controllers.yaml",
+    "robot/description/revision_d/launch/revision_d.launch.py",
+    "robot/description/revision_d/tools/validate_description.py",
+    "robot/description/revision_d/README.md",
+    "tests/unit/test_revision_d_description.py",
+    "docs/task_packets/issue-548-neck-controllers.json"
+  ],
+  "acceptance": [
+    "neck_pan_joint and neck_tilt_joint expose position command plus position/velocity state interfaces in revision_d_ros2_control.xacro, and a sim_gz:=true expansion contains both joints",
+    "revision_d_controllers.yaml declares neck_pan_controller and neck_tilt_controller as single-joint joint_trajectory_controller/JointTrajectoryController entries, each claiming exactly one neck joint, and no whole-body or head joint group exists",
+    "URDF limits for the two neck axes are +/-80 deg pan and +/-3 deg tilt, anchored to design-spec.json#/head/pan_deg and #/head/tilt_deg; JointTrajectoryController validates a target against those URDF limits rather than clamping",
+    "the launch file spawns both neck controllers after the existing arm stack",
+    "validate_description.py fails when a neck limit diverges from design-spec.json, when a second controller claims a neck joint, when a neck controller or its interfaces are missing, or when a tool/gripper controller is declared without a modelled joint",
+    "no tool actuator controller is declared: design-spec.json has no electrical actuator interface or movable tool joint, which is the issue's stop condition; the gap is documented in README.md and asserted by a test",
+    "the xacro argument bug that made sim_gz:=true expansion fail with mapped ros2_control_xacro/controllers_yaml is fixed so the neck interfaces are actually reachable in an expansion",
+    "no change is made under robot/control/, firmware/, interfaces/, services/ or sim/, and hardware and HIL status remain NOT_EXECUTED"
+  ],
+  "commands": [
+    "python3 robot/description/revision_d/tools/validate_description.py",
+    "python3 -m pytest tests/unit -k revision_d",
+    "make description-check",
+    "python3 -m ruff check robot/description/revision_d tests/unit/test_revision_d_description.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-548-neck-controllers.json",
+    "git diff --check"
+  ],
+  "evidence": [
+    "validator output: checked 375 assertions, validation passed, generated frames current",
+    "pytest output for tests/unit/test_revision_d_description.py (38 passed), including the limit-divergence and duplicate-controller refusal mutations and the tool-actuator gap assertion",
+    "sim_gz:=true expansion showing neck_pan_joint and neck_tilt_joint in ros2_control",
+    "Task Packet validation passed and per-commit boundary check output"
+  ],
+  "stop_conditions": [
+    "Tool actuator controller requires a movable tool/gripper joint or electrical actuator interface that design-spec.json does not define; Hardware must add it before a controller is declared",
+    "The grasp-hold guard that protects the lift does not exist in the repository yet; the neck command refusal while a verified grasp is held needs the motion/runtime owner's guard and is not claimed here",
+    "Gazebo look-left, look-right, look-down, out-of-limit refusal and pose-delta evidence need a simulator and the steer-drive controller; they remain NOT_EXECUTED",
+    "Any change under robot/control/ or to the task/runtime guard would exceed this Task Packet and AGENTS.md's AI write boundary"
+  ],
+  "data_classification": "repository-contract",
+  "model_policy": "external_allowed",
+  "risks_and_fallbacks": [
+    "JointTrajectoryController refuses out-of-limit targets through its trajectory validation; the controller itself was not run here because this host has no Gazebo or ros2_control runtime, so the refusal is asserted from configuration plus upstream behaviour and marked NOT_EXECUTED at runtime",
+    "A pre-existing xacro arg substitution defect was found while verifying sim_gz expansion; fixing it changes only the optional sim_gz branch and default expansion remains byte-identical (generated frames unchanged)"
+  ]
+}
