@@ -301,6 +301,33 @@ def _cli(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _missing_dependency_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run the CLI with a controlled probe so the preflight branch is deterministic.
+
+    The real ``--robot revision_d --world ...`` invocation succeeds on a runner that
+    has the declared ROS packages installed, as the CI container does; relying on
+    the host to be missing a package made this test environment-dependent.
+    """
+
+    script = (
+        "import sys\n"
+        "from workbench_bringup import plan\n"
+        "class Probe:\n"
+        "    has_package = staticmethod(lambda name: False)\n"
+        "    has_executable = staticmethod(lambda name: False)\n"
+        "    has_python_module = staticmethod(lambda name: False)\n"
+        "plan.LiveProbe = Probe\n"
+        "raise SystemExit(plan.main(sys.argv[1:]))\n"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", script, *args],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(BRINGUP_ROOT), os.environ.get("PYTHONPATH", "")])},
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_cli_preflight_returns_distinct_exit_codes() -> None:
     unknown_robot = _cli("--robot", "biped", "--world", WORLD_NAME)
     assert unknown_robot.returncode == 10
@@ -314,7 +341,7 @@ def test_cli_preflight_returns_distinct_exit_codes() -> None:
     assert missing_map.returncode == 12
     assert "BRINGUP_MISSING_MAP" in missing_map.stderr
 
-    missing_dependency = _cli("--robot", "revision_d", "--world", WORLD_NAME)
+    missing_dependency = _missing_dependency_cli("--robot", "revision_d", "--world", WORLD_NAME)
     assert missing_dependency.returncode == 13
     assert "BRINGUP_MISSING_DEPENDENCY" in missing_dependency.stderr
 
