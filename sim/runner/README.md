@@ -25,7 +25,7 @@ python3 tools/scripts/sim_cli.py run normal-001 --runner gazebo --output-dir run
 
 `sim_cli.py` substitutes `{manifest}`, `{output}`, `{seed}`, `{version}` and
 `{run_dir}` in the hook command. `run` selects scenarios by their manifest
-`scenario_id` (`normal-001`, `supply-undervoltage-001`, ...). Registry identities
+`scenario_id` (`normal-001`, `low-light-005`, ...). Registry identities
 such as `pick-place-red-block@1.0` are accepted by `describe`/`registry-list`,
 not by `run`; this adapter does not change that CLI surface.
 

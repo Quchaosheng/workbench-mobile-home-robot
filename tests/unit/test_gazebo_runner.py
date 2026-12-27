@@ -287,8 +287,8 @@ def test_same_manifest_and_seed_produce_the_same_scene_and_hash(tmp_path, monkey
     assert hashes[0] == hashes[1]
 
 
-def test_analogue_fault_scene_is_passed_through(tmp_path, monkeypatch) -> None:
-    source = ROOT / "sim" / "scenarios" / "hardware-analogues" / "supply-undervoltage-001.json"
+def test_existing_fault_scene_is_passed_through(tmp_path, monkeypatch) -> None:
+    source = ROOT / "sim" / "scenarios" / "expanded" / "low-light-005.json"
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     manifest = run_dir / "source-manifest.json"
@@ -298,7 +298,7 @@ def test_analogue_fault_scene_is_passed_through(tmp_path, monkeypatch) -> None:
     code = gazebo_runner.run(_argv(manifest, run_dir, seed=1301))
 
     assert code == EXIT_OK
-    assert _record(run_dir)["resolved"]["fault_type"] == "supply_undervoltage"
+    assert _record(run_dir)["resolved"]["fault_type"] == "stale_observation"
 
 
 # --- failure, timeout and stale-output paths ---------------------------------
