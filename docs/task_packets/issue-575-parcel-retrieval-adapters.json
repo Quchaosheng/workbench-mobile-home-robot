@@ -1,0 +1,92 @@
+{
+  "issue": 575,
+  "human_owner": "Quchaosheng",
+  "objective": "Close the software-only half of the parcel-retrieval vertical slice: a bounded Nav2 goal adapter that resolves navigate target_id values only from a map-verified waypoint table and refuses unknown/occupied/smuggled targets without dispatching, plus a bounded grasp adapter where a rejected immutable preflight produces a failed ActionResult with an evidence reference instead of a MoveIt dispatch. The controller entries, Gazebo/home_v1 end-to-end run and real Nav2/MoveIt transports are explicitly reported as blocked, not implemented.",
+  "decision_supported": "Can the parcel-retrieval slice be closed in simulation without Gazebo? Only its deterministic adapter/contract half can land now; the controller set, home_v1 world, Nav2/MoveIt runtime and end-to-end scenario depend on open issues #540/#548/#557 and absent simulation packages and are left blocked with evidence.",
+  "allowed_paths": [
+    "robot/mobile_base/nav2_adapter.py",
+    "robot/mobile_base/grasp_adapter.py",
+    "robot/mobile_base/config/waypoints.json",
+    "robot/mobile_base/README.md",
+    "tests/unit/test_parcel_retrieval_adapters.py",
+    "docs/task_packets/issue-575-parcel-retrieval-adapters.json"
+  ],
+  "read_only_paths": [
+    "robot/description/revision_d/revision_d_controllers.yaml",
+    "robot/description/revision_d/revision_d_ros2_control.xacro",
+    "robot/description/revision_d/revision_d.urdf.xacro",
+    "robot/mobile_base/maps/**",
+    "robot/control/**",
+    "hardware/mechanical/design-spec.json",
+    "interfaces/**",
+    "libs/contracts/**",
+    "sim/scenarios/**",
+    "sim/worlds/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "hardware/**",
+    "services/**",
+    "apps/**"
+  ],
+  "input_refs": [
+    "docs/decisions/ADR-0007-household-mvp-baseline.md",
+    "docs/task_packets/issue-162-navigate-contract.json",
+    "robot/mobile_base/README.md",
+    "robot/mobile_base/maps/workbench_household_v0.2.yaml",
+    "robot/mobile_base/maps/workbench_household_v0.2.pgm",
+    "robot/description/revision_d/revision_d_controllers.yaml",
+    "robot/description/revision_d/revision_d_ros2_control.xacro",
+    "hardware/mechanical/design-spec.json",
+    "tests/unit/test_contract_navigate.py",
+    "robot/control/workbench_motion/workbench_motion/trajectory_executor.py"
+  ],
+  "outputs": [
+    "robot/mobile_base/nav2_adapter.py",
+    "robot/mobile_base/grasp_adapter.py",
+    "robot/mobile_base/config/waypoints.json",
+    "robot/mobile_base/README.md",
+    "tests/unit/test_parcel_retrieval_adapters.py"
+  ],
+  "acceptance": [
+    "a navigate semantic action maps onto one bounded NavigateToPose goal through robot/mobile_base/nav2_adapter.py, with frame_id=map, the committed map revision, a configured waypoint pose, tolerance and a speed limit at or below the 1.2 m/s design maximum",
+    "the navigation adapter refuses a goal whose target is not a known pose in the map, an action carrying raw coordinates/velocity, and a non-navigate action; the injected client is never called and the failure is a typed failed ActionResult with dispatch_state=not_sent and an evidence reference",
+    "the waypoint table is bound to the committed map: PGM SHA-256, map yaml revision/digest and PGM dimensions are checked, and a waypoint outside the map or on an occupied cell is refused at load, so a target that is only named but not physically valid cannot be dispatched",
+    "a grasp action reaches a MoveIt-shaped dispatcher port only after an immutable GraspPreflightVerdict accepts it; a rejected preflight or preflight fault produces a failed ActionResult with the preflight evidence reference and the dispatcher is never called",
+    "dispatch timeouts and transport errors become typed ActionResult values rather than raised exceptions or completions, and both adapters drive the shipped ExecutionController in tests",
+    "the adapters do not raise the evidence class themselves: no release_eligible, environment_class, evidence_status, GAZEBO or PHYSICAL claim appears in either module; runs stay SCRIPTED_FIXTURE/NOT_EXECUTED until a real runner executes them",
+    "PARTIAL: the neck/tilt/tool controllers are NOT added because revision_d_ros2_control.xacro (outside this issue's allowed paths) declares no neck or gripper interfaces; adding yaml-only controllers would reference non-existent joints and belongs with #548",
+    "PARTIAL: the real Nav2/MoveIt transports and the end-to-end parcel scenario in a home_v1 world are NOT delivered; no Gazebo/Nav2/MoveIt packages, no mobile-arm MoveIt config, no home_v1 world and no steer-drive controller (#540) exist on this host"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_parcel_retrieval_adapters.py -v",
+    "python3 -m pytest tests/unit/test_can_system_interface.py tests/unit/test_revision_d_description.py tests/unit/test_contract_navigate.py -q",
+    "make description-check",
+    "python3 -m ruff check robot/mobile_base/nav2_adapter.py robot/mobile_base/grasp_adapter.py tests/unit/test_parcel_retrieval_adapters.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-575-parcel-retrieval-adapters.json"
+  ],
+  "evidence": [
+    "pytest transcript for tests/unit/test_parcel_retrieval_adapters.py covering map identity, unknown/occupied target refusal, goal mapping, preflight rejection, dispatch errors and ExecutionController drives",
+    "make description-check output proving the Revision D description still validates and generated frames are current",
+    "ruff check output",
+    "robot/mobile_base/README.md section naming what is implemented and which dependencies (issues #540/#548/#557, home_v1 world, Nav2/MoveIt/Gazebo) remain missing"
+  ],
+  "stop_conditions": [
+    "stop before editing robot/control/**, firmware/**, interfaces/** or revision_d_ros2_control.xacro; those are other owners' boundaries or require a separate reviewed change",
+    "stop if adding controller entries would require inventing joints that the ros2_control declaration does not define",
+    "stop if the work needs a new SemanticAction type or a schema change; navigate already exists",
+    "stop and report NOT_EXECUTED if a real Nav2, MoveIt or Gazebo run is required to prove something; do not fabricate one"
+  ],
+  "max_iterations": 10,
+  "data_classification": "public repository source, documentation and test fixtures; no secrets, personal data, credentials or physical measurement data",
+  "model_policy": "AI may write the ROS-free adapters, waypoint table and tests; a named human Owner accepts the waypoint set and the partial scope, and Motion owns the future controller and MoveIt/Nav2 integration",
+  "risks_and_fallbacks": [
+    "a waypoint table on an occupancy map could look like navigation support; fallback is that the adapter maps a configured name only, checks the map digest/clearance, sends no real goal, and every doc says NOT_EXECUTED until Nav2 runs",
+    "defining waypoints could tread on issue #557's Nav2 configuration; fallback is that the table is editable data consumed by this adapter, README states #557 owns Nav2 lifecycle/map loading, and the adapter refuses when the map drifts",
+    "a rejected preflight might still dispatch through an exception path; fallback is that dispatch is attempted only after an accepted verdict and tests assert the dispatcher list is empty on rejection and on preflight faults",
+    "the optional RosNavigateToPoseClient is untested on this host; fallback is that it is lazily imported, raises NavigationAdapterUnavailable without Nav2, and the offline tests explicitly skip it if Nav2 were ever installed",
+    "rollback removes the adapter modules, waypoint table and tests; nothing else imports them yet, and sim_cli/Ros2 launch paths are untouched"
+  ]
+}
