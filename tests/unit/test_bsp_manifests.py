@@ -221,6 +221,83 @@ def test_image_inputs_reject_path_escape_and_directory(tmp_path: Path) -> None:
     assert "rootfs services must reference a repository file" in errors
 
 
+def _pinned_jetpack(manifest: dict) -> None:
+    manifest["inputs"]["jetpack"].update(
+        {
+            "version": "7.0",
+            "source": "https://vendor.invalid/jetpack.tbz2",
+            "sha256": "a" * 64,
+            "retrieval": {
+                "url": "https://vendor.invalid/jetpack.tbz2",
+                "size_bytes": 1024,
+                "sha256": "a" * 64,
+            },
+        }
+    )
+
+
+def test_partially_pinned_manifest_is_refused_and_names_each_unresolved_group() -> None:
+    manifest = deepcopy(load_image_inputs())
+    _pinned_jetpack(manifest)
+    manifest["build_ready"] = True
+    manifest["status"] = "inputs_locked"
+
+    errors = validate_image_inputs(manifest)
+
+    assert "unresolved image inputs must block build_ready" in errors
+    assert "invalid image inputs must block build_ready" in errors
+    assert "image build status must be inputs_unresolved" in errors
+    # A pinned group is not reported as unresolved; every remaining group is,
+    # with the fields that still carry placeholders.
+    assert not any(error.startswith("jetpack input is unresolved") for error in errors)
+    for group, field in (
+        ("l4t", "version"),
+        ("kernel", "version"),
+        ("device_tree", "source"),
+        ("rootfs", "base_source"),
+        ("recovery", "image_source"),
+        ("toolchain", "container_digest"),
+    ):
+        matching = [error for error in errors if error.startswith(f"{group} input is unresolved")]
+        assert matching, group
+        assert field in matching[0], (group, field)
+
+
+def test_a_missing_or_unresolved_digest_is_named_by_its_input_group(tmp_path: Path) -> None:
+    manifest = deepcopy(load_image_inputs())
+    manifest["build_ready"] = True
+    manifest["status"] = "inputs_locked"
+    del manifest["inputs"]["kernel"]["config_sha256"]
+    manifest["inputs"]["jetpack"]["sha256"] = "TBD_SHA256"
+    manifest["inputs"]["l4t"]["sha256"] = "not-a-digest"
+
+    errors = validate_image_inputs(manifest)
+
+    assert "kernel input requires the exact controlled fields" in errors
+    kernel_errors = [error for error in errors if error.startswith("kernel input is unresolved")]
+    assert kernel_errors and "config_sha256" in kernel_errors[0]
+    jetpack_errors = [error for error in errors if error.startswith("jetpack input is unresolved")]
+    assert jetpack_errors and "sha256" in jetpack_errors[0]
+    # A malformed digest is reported under its own field with its group name.
+    assert "l4t.sha256 must be lowercase hexadecimal" in errors
+
+
+def test_a_corrupted_digest_and_a_leftover_placeholder_are_both_refused(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    manifest = TestVerifiedImageInputDigests()._manifest(root)
+    manifest["inputs"]["jetpack"]["retrieval"]["sha256"] = "0" * 64
+    manifest["inputs"]["l4t"]["version"] = "TBD_COMPATIBILITY_SELECTION"
+    manifest["build_ready"] = True
+    manifest["status"] = "inputs_locked"
+
+    errors = validate_image_inputs(manifest, root)
+
+    assert "jetpack.sha256 retrieval sha256 must match the declared digest" in errors
+    assert any(error.startswith("l4t input is unresolved") and "version" in error for error in errors)
+    assert "invalid image inputs must block build_ready" in errors
+    assert "image build status must be inputs_unresolved" in errors
+
+
 def test_image_outputs_cannot_exist_before_inputs_are_locked() -> None:
     manifest = deepcopy(load_image_inputs())
     digest = "a" * 64
