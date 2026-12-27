@@ -1,0 +1,120 @@
+{
+  "issue": "batch-wb-sim-2026-12",
+  "issues": [
+    595,
+    543,
+    575,
+    544,
+    583
+  ],
+  "human_owner": "Quchaosheng",
+  "objective": "One reviewable batch for the mergeable wb-sim issue slice: enforce the task_id deprecation window (#595), implement the WORKBENCH_GAZEBO_COMMAND adapter (#543), add bounded parcel-retrieval adapters (#575), add a composed fail-closed bringup launch (#544), and deliver the gate-first appliance slice (#583). Each issue keeps its own Task Packet; this packet covers the union of changed paths so a single-PR review is authorized. #582 (hardware-analogue fault types) is intentionally excluded because its interfaces/json_schema/scenario.schema.json change needs three independent human approvals and stays on agent/wb-sim (57f11a2) as a pending draft.",
+  "decision_supported": "Should these land as one reviewed batch? They share the simulation/robot integration test infrastructure; the reviewer sees one diff with per-issue packets and explicit blocked/partial status for everything that needs a real simulator, hardware or dependency issues still on other branches.",
+  "allowed_paths": [
+    "docs/task_packets/issue-595-task-id-deprecation-window.json",
+    "docs/task_packets/issue-543-gazebo-runner-adapter.json",
+    "docs/task_packets/issue-575-parcel-retrieval-adapters.json",
+    "docs/task_packets/issue-544-bringup-launch.json",
+    "docs/task_packets/issue-583-appliance-gate-slice.json",
+    "docs/task_packets/issue-batch-wb-sim-2026-12.json",
+    "libs/kernel/workbench/kernel/scenario_migration.py",
+    "robot/bringup/**",
+    "robot/mobile_base/**",
+    "services/world_model/workbench_world_model/**",
+    "sim/registry/README.md",
+    "sim/runner/**",
+    "tests/**",
+    "tools/scripts/check_scenario_migration.py",
+    "tools/scripts/sim_cli.py"
+  ],
+  "read_only_paths": [
+    "pyproject.toml",
+    "sim/scenarios/frozen/**",
+    "sim/scenarios/expanded/**",
+    "sim/worlds/**",
+    "libs/contracts/**",
+    "services/agent_runtime/**",
+    "apps/**",
+    "Makefile",
+    "interfaces/**",
+    "libs/application/workbench/application/fault_injection.py",
+    "hardware/validation/fault-scenarios.csv"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "hardware/**",
+    "docs/project-management/status.md",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "input_refs": [
+    "pyproject.toml",
+    "sim/registry/README.md",
+    "sim/README.md",
+    "docs/task_packets/issue-301-family-migration.json",
+    "docs/task_packets/issue-batch-499-470-2026-11.json",
+    "robot/mobile_base/README.md",
+    "robot/bringup/README.md"
+  ],
+  "outputs": [
+    "docs/task_packets/issue-595-task-id-deprecation-window.json",
+    "docs/task_packets/issue-543-gazebo-runner-adapter.json",
+    "docs/task_packets/issue-575-parcel-retrieval-adapters.json",
+    "docs/task_packets/issue-544-bringup-launch.json",
+    "docs/task_packets/issue-583-appliance-gate-slice.json",
+    "libs/kernel/workbench/kernel/scenario_migration.py",
+    "sim/runner/gazebo_runner.py",
+    "robot/mobile_base/nav2_adapter.py",
+    "robot/mobile_base/grasp_adapter.py",
+    "robot/bringup/workbench_bringup/plan.py",
+    "robot/bringup/launch/robot.launch.py",
+    "services/world_model/workbench_world_model/appliance.py"
+  ],
+  "acceptance": [
+    "#595: check_scenario_migration.py fails when the announced removal release is behind pyproject.toml [project].version, and sim/registry/README.md records the v0.4 -> v2.1.0 decision",
+    "#543: the reference WORKBENCH_GAZEBO_COMMAND adapter refuses out-of-bounds manifests, applies seed/world/fault/timeout, enforces timeout/stale-log hygiene, validates the event log and never writes release_eligible; a real GAZEBO run is NOT achieved and is reported blocked",
+    "#575: bounded navigate and grasp adapters map/refuse goals against the committed map and an immutable preflight; controllers and real Nav2/MoveIt/Gazebo end-to-end remain blocked",
+    "#544: workbench_bringup launch exposes the documented args, fails closed with BRINGUP_* codes for missing world/map/dependencies, writes bringup-components.json and enables no motion by default; a full-group Gazebo run and health aggregation remain blocked",
+    "#583: appliance gate refuses a running cycle before approach and vision-only open, refutes closed-after-open with both observations retained, and verify_bag_in_drum requires a fresh follow-on interior observation; registry/scenario/end-to-end remain blocked",
+    "all changed paths are covered by this batch packet or one of the per-issue packets; docs/project-management/status.md, README counts and frozen/expanded scenarios are untouched",
+    "the #543 adapter tests use the committed non-interface scenario manifest low-light-005 instead of the excluded #582 hardware-analogue manifest",
+    "#582 hardware-analogue faults are intentionally excluded from this mergeable batch; its draft remains on agent/wb-sim (57f11a2) pending three independent human approvals for interfaces/json_schema/scenario.schema.json"
+  ],
+  "commands": [
+    "python3 tools/scripts/check_task_packet.py --all --base main --head HEAD",
+    "python3 -m pytest tests/unit/test_scenario_migration.py tests/integration/test_fault_injection_coverage.py tests/unit/test_gazebo_runner.py tests/unit/test_parcel_retrieval_adapters.py tests/unit/test_bringup_plan.py tests/integration/test_appliance_task.py tests/unit/test_transport_fault_coverage.py -q",
+    "python3 tools/scripts/validate_scenarios.py",
+    "python3 tools/scripts/validate_golden_set.py",
+    "python3 tools/scripts/validate_contracts.py",
+    "python3 tools/scripts/check_scenario_migration.py",
+    "python3 tools/scripts/check_scenario_conformance.py",
+    "make description-check",
+    "python3 -m ruff check .",
+    "python3 -m ruff format --check ."
+  ],
+  "evidence": [
+    "per-issue pytest transcripts in tracking/reports/wb-sim.md",
+    "mergeable-branch retest: 177 passed for the simulation/bringup/appliance targeted suite (196 on agent/wb-sim before excluding the #582-only tests); 341 passed for the wider regression suite",
+    "branch commit list with issue references; #582 commit 57f11a2 is not part of this branch",
+    "check_task_packet --all --base origin/main --head HEAD output",
+    "scenario/golden/contract/migration/conformance/description check outputs",
+    "explicit blocked/partial statements for #543 (real Gazebo), #575 (controllers/Nav2/MoveIt/home_v1), #544 (full-group Gazebo/health aggregation), #583 (registry/scenario/end-to-end), and no-diff issues #568/#562/#561"
+  ],
+  "stop_conditions": [
+    "do not merge any interfaces/ or libs/contracts/ change in this mergeable batch; #582 and its scenario.schema.json draft stay on agent/wb-sim pending three independent human approvals",
+    "do not reintroduce #582 hardware-analogue manifests, fault-scenarios.csv, run_evaluation or scenario_tools changes into this branch",
+    "do not merge if any frozen or expanded scenario manifest, seed or digest changed",
+    "do not treat any blocked/partial item's software slice as completion of its issue",
+    "revert this batch if the legacy task_id deprecation window decision is rejected by the Owner"
+  ],
+  "max_iterations": 12,
+  "data_classification": "public repository source, documentation and test fixtures; no secrets, personal data, credentials or physical measurement data",
+  "model_policy": "AI wrote the code, manifests, tests and packets; the named human Owner accepts the deprecation window, the waypoint table and the partial/blocked scope. #582 needs three human approvers separately and is not part of this batch.",
+  "risks_and_fallbacks": [
+    "the batch includes partial and blocked items; fallback is that each issue's packet and the report state exactly what is and is not delivered, and nothing claims a simulation or hardware run that did not happen",
+    "the #582 hardware-analogue slice is not in this batch; if its interface approval is granted later, merge agent/wb-sim (57f11a2) separately after rebasing onto the approved schema",
+    "new modules are not yet imported by existing launch/CLI paths; fallback is that rollback is additive except the documented guard and scripted-fixture changes",
+    "real dependencies (#540/#548/#557 and #567) are being implemented on other branches; fallback is that this batch does not depend on them and the report names them as follow-up integration points"
+  ]
+}

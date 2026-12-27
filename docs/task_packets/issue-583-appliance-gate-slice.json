@@ -1,0 +1,87 @@
+{
+  "issue": 583,
+  "human_owner": "Quchaosheng",
+  "objective": "Deliver the gate-first software slice of the appliance task: a pluggable AppliancePort with a deterministic simulated implementation, a gate that refuses a cycling appliance before any approach and requires the appliance port (not vision alone) to confirm an open door, an open-request evaluation that ends refuted with both observations retained when the door is observed closed after open, and a World Model verifier that confirms a bag-in-drum claim only with a fresh drum-interior observation following the place. Registry manifest, scenarios and the end-to-end appliance run stay blocked and are reported as such.",
+  "decision_supported": "Can the appliance gate and confirmation rule be proven deterministically before an appliance task exists end to end? Yes for the gate, the refutation and the verifier rule; the registry manifest, scenario manifests and a simulated end-to-end run cannot land here because no committed world has washer/rack geometry, the registry probe/conformance mapping for a new identity is outside this issue's allowed paths, and the detector bridge is still in flight.",
+  "allowed_paths": [
+    "services/world_model/workbench_world_model/appliance.py",
+    "services/world_model/workbench_world_model/verifier.py",
+    "services/world_model/workbench_world_model/__init__.py",
+    "tests/integration/test_appliance_task.py",
+    "docs/task_packets/issue-583-appliance-gate-slice.json"
+  ],
+  "read_only_paths": [
+    "sim/registry/**",
+    "sim/scenarios/**",
+    "sim/worlds/**",
+    "interfaces/json_schema/semantic_action.schema.json",
+    "libs/contracts/**",
+    "libs/kernel/**",
+    "tools/qa/**",
+    "docs/evaluation/**",
+    "docs/releases/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "libs/contracts/**",
+    "hardware/**",
+    "apps/**"
+  ],
+  "input_refs": [
+    "libs/contracts/workbench_contracts/observed_attributes.py",
+    "libs/contracts/workbench_contracts/models.py",
+    "services/world_model/workbench_world_model/verifier.py",
+    "services/world_model/workbench_world_model/reducer.py",
+    "services/world_model/workbench_world_model/__init__.py",
+    "sim/worlds/workbench_household_v0.2.sdf",
+    "sim/worlds/README.md",
+    "docs/decisions/ADR-0007-household-mvp-baseline.md",
+    "tests/unit/test_world_model.py"
+  ],
+  "outputs": [
+    "services/world_model/workbench_world_model/appliance.py",
+    "services/world_model/workbench_world_model/verifier.py",
+    "services/world_model/workbench_world_model/__init__.py",
+    "tests/integration/test_appliance_task.py"
+  ],
+  "acceptance": [
+    "a cycling appliance is refused before any approach with the named reason appliance_cycle_running, even when vision reports the door open",
+    "a vision-only open report is refused: the pluggable AppliancePort must report the door open, and a port/vision conflict or an unreadable port is refused rather than admitted",
+    "a door observed closed after the open request ends the step refuted (door_still_closed_after_open) with both observations retained; a vision-open contradicted by the port is refuted; a running cycle refuses the request",
+    "verify_bag_in_drum refuses to confirm a bag-in-drum claim on a place ActionResult or WorldState location alone; confirmation requires a fresh drum-interior observation that follows the place and is correlated to the place action",
+    "a missing, stale, future-dated, wrong-action or bag-absent interior observation cannot produce confirmed; an interior observation without the bag refutes the claim",
+    "the appliance state is a pluggable port: SimulatedAppliance and a telemetry-backed implementation drive the same gate without changing the verifier",
+    "PARTIAL: no registry manifest, scenario manifest, conformance case or probe mapping is added; the new verifier is exported from workbench_world_model but not registered as a registry identity",
+    "PARTIAL: no end-to-end simulated appliance run is delivered: no committed world contains washer/rack geometry, no detector bridge exists in this checkout, and Gazebo is unavailable on this host"
+  ],
+  "commands": [
+    "python3 -m pytest tests/integration/test_appliance_task.py -v",
+    "python3 -m pytest tests/unit/test_world_model.py -q",
+    "python3 -m ruff check services/world_model/workbench_world_model/appliance.py services/world_model/workbench_world_model/verifier.py services/world_model/workbench_world_model/__init__.py tests/integration/test_appliance_task.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-583-appliance-gate-slice.json"
+  ],
+  "evidence": [
+    "pytest transcript for tests/integration/test_appliance_task.py covering the running-cycle refusal, vision-only refusal, closed-after-open refutation, both-observations retention, pluggable ports and every verify_bag_in_drum branch",
+    "world model unit test transcript proving existing verifiers still pass after the extra_evidence_refs extension",
+    "ruff check transcript",
+    "this Task Packet and the final report naming the registry/scenario/world/detector gaps that keep the issue partial"
+  ],
+  "stop_conditions": [
+    "stop before registering a new identity in sim/registry: it would require kernel probe families, a conformance case corpus and regenerated readiness/phase reports outside the stated boundary",
+    "stop before adding a new observed-attribute key or semantic action; door_state and open/observe already exist and are consumed unchanged",
+    "stop if a scenario would require a washer in a committed world; changing a world requires a new world_version and re-freeze",
+    "stop and report NOT_EXECUTED for any Gazebo/detector end-to-end run; do not fabricate one"
+  ],
+  "max_iterations": 8,
+  "data_classification": "public repository source, documentation and test fixtures; no secrets, personal data, credentials or physical measurement data",
+  "model_policy": "AI may write the appliance port, gate, verifier predicate and tests; a named human Owner accepts the gate rules and the partial scope, and the detector bridge / world owners provide the eventual real observation and geometry",
+  "risks_and_fallbacks": [
+    "a verifier added without a registry identity might read as support for the washer task; fallback is that the report and Task Packet label it a partial slice with explicit blockers, and the claim text says the interior observation is required",
+    "extending _result with extra evidence refs touches a shared helper; fallback is that the parameter is optional and default None, and the full world model unit suite still passes",
+    "an appliance step function could appear to execute an open; fallback is that it never changes the appliance, marks the closed-after-open case refuted and retains both observations",
+    "the running-cycle gate uses the port cycle state rather than a new attribute; fallback is that unknown values are refused by ApplianceState validation and an unreadable port is refused",
+    "rollback removes appliance.py, the verify_bag_in_drum function and its export; existing verifiers and the registry are untouched"
+  ]
+}

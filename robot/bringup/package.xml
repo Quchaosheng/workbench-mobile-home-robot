@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>workbench_bringup</name>
+  <version>2.0.0</version>
+  <description>
+    One bringup entry point for the Workbench household robot (Issue #544): resolves the documented
+    launch arguments, fails closed on a missing optional dependency, writes the component list for the
+    run record and includes the existing description/ros2_control/Nav2/MoveIt/perception/runtime launches.
+  </description>
+  <maintainer email="noreply@example.com">Integration Owner</maintainer>
+  <license>Apache-2.0</license>
+
+  <!-- Only the dependency this package itself needs to declare its arguments and compose launches.
+       Optional groups (Nav2, MoveIt, perception, runtime) are checked at preflight by the launch, not
+       declared here, so an absent optional group is a named runtime refusal rather than an install-time
+       requirement that would make the base package unbuildable on this host. -->
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

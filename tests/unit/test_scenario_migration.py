@@ -38,7 +38,9 @@ from workbench.kernel.scenario_migration import (
     ScenarioMigrationError,
     corpus_digest,
     corpus_entries,
+    current_project_version,
     migration_report,
+    parse_release,
     resolve_identity,
     resolve_task_id,
     resolve_verifier,
@@ -229,6 +231,84 @@ def test_every_family_publishes_a_deprecation_notice_and_release():
         assert family.deprecated is True
         assert family.notice == MIGRATION_NOTICE
         assert LEGACY_DEPRECATION_RELEASE in family.notice
+
+
+# --- Issue #595: the deprecation window is checked against the project version -
+
+
+def test_the_deprecation_window_is_not_behind_the_project_version():
+    """The gate's green line means the deadline is still on the real version line."""
+
+    current = current_project_version(ROOT)
+    assert parse_release(LEGACY_DEPRECATION_RELEASE) >= parse_release(current)
+    report = migration_report(ROOT)
+    assert report["current_release"] == current
+    assert report["deprecation_overdue"] is False
+    assert not any(finding["code"] == "SCENARIO_MIGRATION_DEPRECATION_OVERDUE" for finding in report["findings"])
+
+
+def test_a_slipped_deprecation_release_fails_the_migration_report(monkeypatch):
+    """A window the project has passed is a FAIL, not a green printed line."""
+
+    monkeypatch.setattr("workbench.kernel.scenario_migration.LEGACY_DEPRECATION_RELEASE", "v0.4")
+    report = migration_report(ROOT)
+    assert report["ok"] is False
+    assert report["deprecation_overdue"] is True
+    overdue = [finding for finding in report["findings"] if finding["code"] == "SCENARIO_MIGRATION_DEPRECATION_OVERDUE"]
+    assert len(overdue) == 1
+    assert overdue[0]["path"] == "pyproject.toml"
+    assert "v0.4" in overdue[0]["detail"] and current_project_version(ROOT) in overdue[0]["detail"]
+
+
+def test_the_cli_reports_a_slipped_deprecation_as_a_failure(monkeypatch, capsys):
+    """Exercise the operator entry point's exit code, not only the library call."""
+
+    from check_scenario_migration import FAIL, main
+
+    monkeypatch.setattr("workbench.kernel.scenario_migration.LEGACY_DEPRECATION_RELEASE", "v0.4")
+    assert main([]) == FAIL
+    captured = capsys.readouterr()
+    assert "FAIL:" in captured.out
+    assert "SCENARIO_MIGRATION_DEPRECATION_OVERDUE" in captured.err
+    assert "DEPRECATION OVERDUE" in captured.err
+
+
+def test_a_malformed_release_is_refused_rather_than_assumed():
+    with pytest.raises(ScenarioMigrationError) as error:
+        parse_release("next release")
+    assert error.value.code == "SCENARIO_MIGRATION_INVALID_RELEASE"
+
+
+def test_the_guard_reads_the_version_from_pyproject_not_a_copy(tmp_path):
+    """A project version bump must be visible to the guard without editing code."""
+
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "9.0.0"\n', encoding="utf-8")
+    assert current_project_version(tmp_path) == "9.0.0"
+    assert parse_release("v2.1.0") < parse_release("9.0.0")
+
+
+def test_a_missing_project_version_is_a_finding_not_a_pass(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    with pytest.raises(ScenarioMigrationError) as error:
+        current_project_version(tmp_path)
+    assert error.value.code == "SCENARIO_MIGRATION_VERSION_UNAVAILABLE"
+
+
+def test_migration_report_refuses_a_repository_without_a_version(tmp_path):
+    """The registry and corpus are still checked; the missing version is a finding, not a pass."""
+
+    import shutil
+
+    root = tmp_path / "repo"
+    shutil.copytree(REGISTRY_ROOT, root / "sim/registry")
+    shutil.copytree(
+        ROOT / "services/world_model/workbench_world_model",
+        root / "services/world_model/workbench_world_model",
+    )
+    report = migration_report(root)
+    assert report["ok"] is False
+    assert report["current_release"] is None
+    assert any(finding["code"] == "SCENARIO_MIGRATION_VERSION_UNAVAILABLE" for finding in report["findings"])
 
 
 # --- adversarial: the join refuses drift --------------------------------------
