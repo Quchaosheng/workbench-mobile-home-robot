@@ -1,0 +1,43 @@
+{
+  "issue": "fix-bringup-preflight-test-isolation-2026-12-27",
+  "human_owner": "Quchaosheng",
+  "objective": "Make the #544 bringup preflight CLI test deterministic on runners that actually have the declared ROS packages installed, without changing product behaviour or weakening the missing-dependency assertion.",
+  "allowed_paths": [
+    "docs/task_packets/fix-bringup-preflight-test-isolation-2026-12-27.json",
+    "tests/unit/test_bringup_plan.py"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "robot/control/**",
+    "firmware/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "libs/contracts/**"
+  ],
+  "acceptance": [
+    "tests/unit/test_bringup_plan.py::test_cli_preflight_returns_distinct_exit_codes passes on a host with or without ROS dependencies installed",
+    "The missing-dependency case still asserts exit code 13 and BRINGUP_MISSING_DEPENDENCY",
+    "No production file changes"
+  ],
+  "commands": [
+    "python -m pytest tests/unit/test_bringup_plan.py -q",
+    "python -m ruff check tests/unit/test_bringup_plan.py",
+    "python tools/scripts/check_task_packet.py docs/task_packets/fix-bringup-preflight-test-isolation-2026-12-27.json"
+  ],
+  "evidence": [
+    "pytest output 19 passed",
+    "ruff check output",
+    "Task Packet validation output"
+  ],
+  "stop_conditions": [
+    "requires changing robot/bringup product code or CI workflow behaviour"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "Test-only change; reverting it restores the environment-sensitive assertion"
+  ]
+}
