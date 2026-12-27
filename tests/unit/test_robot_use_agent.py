@@ -758,6 +758,26 @@ class AgentPhaseTraceTests(unittest.TestCase):
             [("observe-1", "observe"), ("observe-1", "verify")],
         )
 
+    def test_a_raising_trace_sink_never_changes_the_run(self):
+        calls = []
+
+        def failing_sink(event):
+            calls.append(event["phase"])
+            raise RuntimeError("trace sink unavailable")
+
+        report = _agent(
+            ScriptedProvider(_tabletop_policy),
+            FakeWorld("table"),
+            high_impact={ActionType.PLACE},
+            confirm=lambda action: True,
+            trace_sink=failing_sink,
+        ).run(goal=GOAL, target_id=TARGET, destination_id=DESTINATION, run_id="run-sink-down")
+        # The sink is optional observability: its failure must not turn a completed
+        # run into an exception or change the final outcome.
+        self.assertEqual(report.outcome, RuaOutcome.VERIFIED_COMPLETE)
+        self.assertEqual(calls[:1], ["observe"])
+        self.assertIn("execute", calls)
+
     def test_trace_validation_rejects_bad_events_and_run_ids(self):
         trace = AgentTraceRecorder()
         good = {
