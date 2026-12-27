@@ -11,6 +11,18 @@
     "stale_evidence",
     "unsafe_field_rejected"
   ],
+  "software_axis_checks": [
+    {
+      "check": "evidence_class_promotion",
+      "scope": "software-axis",
+      "tests": [
+        "tests/integration/test_evidence_class_promotion.py::test_evidence_class_promotion_gazebo_manifest_with_stand_in_runner",
+        "tests/integration/test_evidence_class_promotion.py::test_evidence_class_promotion_refuses_scripted_fixture_manifest_with_stand_in_runner",
+        "tests/integration/test_evidence_class_promotion.py::test_evidence_class_promotion_rejects_failing_stand_in_runner"
+      ],
+      "detail": "Stand-in WORKBENCH_GAZEBO_COMMAND runner exercises only the evidence-class mapping rules; no Gazebo simulator, world or physical hardware is involved, so this is a software-axis check and not Gazebo or physical evidence."
+    }
+  ],
   "scenarios": {
     "pick-place-red-block@1.0": [
       {
