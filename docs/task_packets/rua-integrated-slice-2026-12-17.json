@@ -1,8 +1,9 @@
 {
   "issue": "rua-integrated-slice-2026-12-17",
   "human_owner": "Quchaosheng",
-  "objective": "Consolidate the RUA/CUA console, Robot-Use Agent, live SkillRuntimeGate, cross-repo verification, fault-matrix experiment and lint cleanup into one bounded review slice.",
+  "objective": "Consolidate the RUA/CUA console, Robot-Use Agent, live SkillRuntimeGate, cross-repo verification, fault-matrix experiment, container security update and lint cleanup into one bounded review slice.",
   "allowed_paths": [
+    "Dockerfile",
     "README.md",
     "README.zh-CN.md",
     "apps/rua-console/PRODUCTION-READINESS.md",
@@ -74,7 +75,8 @@
     "RUA/CUA console uses real local Workbench, det-embodied-rt and RoboTraceOpt processes; fake paths are labelled",
     "live SkillRuntimeGate records dispatch identity, deadlines, cancellation confirmation and fail-closed outcomes",
     "fault-matrix results are labelled as deterministic policy-model results, not hardware or simulator evidence",
-    "unit, console, contract, scenario, context and lint checks pass on the final commit"
+    "unit, console, contract, scenario, context and lint checks pass on the final commit",
+    "the container installs the fixed Ubuntu 24.04 apt and shadow packages reported by the supply-chain scan"
   ],
   "commands": [
     "python -m pytest tests/unit/test_robot_use_agent.py tests/unit/test_fault_matrix.py tests/unit/test_dependency_lock.py tests/unit/test_evaluation_tools.py tests/unit/test_secret_redaction.py -q",
