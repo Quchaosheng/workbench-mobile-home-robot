@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>RUA / CUA Console · 本地联动调试台</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="masthead" aria-label="控制台标题与组件健康状态">
+    <div class="masthead-row">
+      <div class="brand">
+        <h1>RUA / CUA Console</h1>
+        <p class="brand-sub">Workbench × det-embodied-rt × RoboTraceOpt · 三库联动调试台</p>
+      </div>
+      <ul class="health-list" id="health-list" aria-label="组件健康状态">
+        <li class="health-item" data-component="pending"><span class="health-dot" aria-hidden="true"></span><span class="health-text"><span class="health-name">正在读取 /api/health…</span></span></li>
+      </ul>
+    </div>
+    <div class="masthead-foot">
+      <span>本地运行 · 真实调用三个仓库的可执行文件 / Python 模块</span>
+      <span class="mono" id="health-meta">health: —</span>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="runbar" id="runbar" aria-labelledby="runbar-title" aria-busy="false">
+      <div class="section-head">
+        <h2 id="runbar-title">运行</h2>
+        <span class="run-state" id="run-state" role="status" aria-live="polite">正在读取健康状态…</span>
+      </div>
+      <div class="runbar-grid">
+        <fieldset class="scenario-set">
+          <legend class="micro">选择场景 · 点击“运行联动任务”后请求 POST /api/run</legend>
+          <div class="scenario-options" id="scenario-options" role="radiogroup" aria-label="联动场景">
+            <p class="placeholder">正在加载场景…</p>
+          </div>
+        </fieldset>
+        <div class="run-actions">
+          <button id="run-integrated" class="btn btn-primary" type="button" disabled>运行联动任务</button>
+          <button id="run-queue" class="btn" type="button" disabled>运行 CUA + RUA 队列用例</button>
+            <p class="micro run-actions-note">队列用例只调用 det-embodied-rt（POST /api/runtime/run），不经过 Workbench 与 RoboTrace。当前仅开发模式（dev-sim）：非生产、不可控制真实机器人。</p>
+        </div>
+      </div>
+
+      <dl class="run-meta" aria-label="本次运行信息">
+        <div><dt>当前视图</dt><dd id="meta-view">—</dd></div>
+        <div><dt>run_id</dt><dd id="meta-run-id" class="mono">—</dd></div>
+        <div><dt>开始时间</dt><dd id="meta-started" class="mono">—</dd></div>
+        <div><dt>耗时</dt><dd id="meta-duration" class="mono">—</dd></div>
+        <div><dt>结果</dt><dd id="meta-ok" class="mono">—</dd></div>
+      </dl>
+      <div id="error-box" class="error-box" role="alert" hidden></div>
+    </section>
+
+    <section class="report" aria-labelledby="report-title">
+      <div class="section-head section-head-rule">
+        <h2 id="report-title">本次记录</h2>
+        <span class="meta" id="report-view-note">尚未运行</span>
+      </div>
+      <div class="report-sheet" id="report-body">
+        <article class="phase" id="phase-workbench" aria-labelledby="phase-workbench-title">
+          <header class="phase-rail">
+            <span class="phase-no">01</span>
+            <h3 id="phase-workbench-title">Workbench</h3>
+            <p class="phase-role">RobotUseAgent<br>决策 · 门禁 · 独立观测确认</p>
+            <p class="phase-src">source: run.workbench</p>
+          </header>
+          <div class="phase-body" id="workbench-body">
+            <p class="placeholder">等待运行…</p>
+          </div>
+        </article>
+
+        <article class="phase" id="phase-runtime" aria-labelledby="phase-runtime-title">
+          <header class="phase-rail">
+            <span class="phase-no">02</span>
+            <h3 id="phase-runtime-title">det-embodied-rt</h3>
+            <p class="phase-role">SkillRuntime<br>C++ runner · 事件与终态</p>
+            <p class="phase-src">source: run.runtime / runtime-run</p>
+          </header>
+          <div class="phase-body" id="runtime-body">
+            <p class="placeholder">等待运行…</p>
+          </div>
+        </article>
+
+        <article class="phase" id="phase-robotrace" aria-labelledby="phase-robotrace-title">
+          <header class="phase-rail">
+            <span class="phase-no">03</span>
+            <h3 id="phase-robotrace-title">RoboTraceOpt</h3>
+            <p class="phase-role">rtopt_cli --agent-events<br>AgentTrace NDJSON → 阶段报告</p>
+            <p class="phase-src">source: run.robotrace</p>
+          </header>
+          <div class="phase-body" id="robotrace-body">
+            <p class="placeholder">等待运行…</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="raw" aria-labelledby="raw-title">
+      <div class="section-head section-head-rule">
+        <h2 id="raw-title">执行命令与原始产物</h2>
+        <span class="meta" id="raw-note">尚未运行</span>
+      </div>
+      <div class="raw-sheet">
+        <div class="commands">
+          <h3 class="micro">commands[] · 本次实际执行的命令</h3>
+          <div id="commands-list">
+            <p class="placeholder">等待运行…</p>
+          </div>
+        </div>
+        <div class="artifacts">
+          <div class="artifact-head">
+            <div class="tabs" id="artifact-tabs" role="tablist" aria-label="原始产物标签">
+              <span class="micro">等待运行…</span>
+            </div>
+            <div class="artifact-actions">
+              <button id="copy-artifact" class="btn-small" type="button" disabled>复制</button>
+              <button id="download-artifact" class="btn-small" type="button" disabled>下载</button>
+            </div>
+          </div>
+          <p class="artifact-file mono" id="artifact-file">—</p>
+          <pre id="artifact-text" class="artifact-pre" tabindex="0" aria-label="当前原始产物文本">—</pre>
+          <p id="copy-status" class="copy-status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="scope" aria-labelledby="scope-title">
+      <div class="section-head section-head-rule">
+        <h2 id="scope-title">实际连了什么 / 没连什么</h2>
+        <span class="meta">后端 serve.py 当前行为，按事实记录</span>
+      </div>
+      <div class="scope-sheet">
+        <ol class="scope-list">
+          <li class="scope-item">
+            <div class="scope-head"><span class="scope-no mono">01</span><h3>Workbench</h3><span class="scope-state scope-on">已连</span></div>
+            <p>真实 Python 包 RobotUseAgent、ToolRegistry、PolicyValidator、AgentTraceRecorder 在本地运行（后端使用仓库 venv）。提议来自有界 scripted provider（deterministic-tabletop-v1），执行器与独立观测是确定性 ConsoleWorld；<strong>不调用 Ollama，不连接真实机器人</strong>。</p>
+          </li>
+          <li class="scope-item">
+            <div class="scope-head"><span class="scope-no mono">02</span><h3>det-embodied-rt</h3><span class="scope-state scope-on">已连</span></div>
+            <p>真实编译的 C++ 可执行文件 det_rt_skill_runner。联动任务把 Workbench 的 steps 映射为 RUA SkillRequests，由后端逐行写入 stdin 并读取事件与终态；队列用例（cua-rua）覆盖重复提交、取消确认（CancelRequested → CancelDelivered → Canceled）与确认后的下一条派发。<strong>不接真实浏览器或机器人后端</strong>。</p>
+          </li>
+          <li class="scope-item">
+            <div class="scope-head"><span class="scope-no mono">03</span><h3>RoboTraceOpt</h3><span class="scope-state scope-on">已连 · 仅联动任务</span></div>
+            <p>真实编译的 rtopt_cli --agent-events 读取本次 Workbench 写出的 AgentTrace NDJSON，输出阶段报告与 Perfetto JSON。未测阶段保持 missing、不补 0、<strong>不做因果归因</strong>，也不等于旧 WindowStats 门禁。队列用例不经过 Workbench，因此没有 01 / 03 阶段数据。</p>
+          </li>
+          <li class="scope-item">
+            <div class="scope-head"><span class="scope-no mono">04</span><h3>没有连什么</h3><span class="scope-state scope-off">边界</span></div>
+            <p>真实 LLM / VLM、Orin / aarch64、TensorRT、真实相机、dma-buf、CAN 与机器人硬件、ROS 2、真实桌面或浏览器自动化；页面不提供成功率、性能或因果结论。队列用例里的 skill_id 102 / 103 在 serve.py 的技能映射中未登记名称，页面只显示原始 id 并标注“未登记”。</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="evidence" aria-labelledby="evidence-title">
+      <div class="section-head section-head-rule">
+        <h2 id="evidence-title">本地实验记录</h2>
+        <span class="meta">GET /api/evidence · 本机归档快照，不随本次运行变化</span>
+      </div>
+      <div class="evidence-sheet">
+        <p class="evidence-scope" id="evidence-scope">正在读取 data/evidence.json…</p>
+        <div class="evidence-toolbar">
+          <div class="filter-group" id="evidence-filters" role="group" aria-label="按标签筛选实验记录">
+            <span class="micro">筛选</span>
+          </div>
+          <span class="micro mono" id="evidence-count"></span>
+        </div>
+        <div class="evidence-list" id="evidence-list">
+          <p class="placeholder">正在读取实验记录…</p>
+        </div>
+        <div class="evidence-docs" id="evidence-docs"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-grid">
+      <div>
+        <h2 class="micro">启动与复验（在 workbench-mobile-home-robot 仓库根执行）</h2>
+        <pre class="foot-cmd">.venv/bin/python apps/rua-console/serve.py --port 4173
+apps/rua-console/start.sh --port 4173
+.venv/bin/python apps/rua-console/verify.py</pre>
+        <p class="micro">默认只监听 127.0.0.1；浏览器验收脚本见 README（需要 /tmp/ui-check-venv 的 Playwright）。</p>
+      </div>
+      <div>
+        <h2 class="micro">源码与文档（相对路径，经本机静态回退）</h2>
+        <ul class="footer-links">
+          <li><a href="serve.py">serve.py</a><span>API 后端</span></li>
+          <li><a href="verify.py">verify.py</a><span>后端 / API 复验</span></li>
+          <li><a href="app.js">app.js</a><span>前端逻辑</span></li>
+          <li><a href="styles.css">styles.css</a><span>样式</span></li>
+          <li><a href="README.md">README.md</a><span>本控制台说明</span></li>
+          <li><a href="data/evidence.json">data/evidence.json</a><span>归档实验记录</span></li>
+          <li><a href="docs/task_packets/rua-console-live-ui.json">docs/task_packets/rua-console-live-ui.json</a><span>本次 Task Packet</span></li>
+          <li><a href="docs/architecture/robot-use-agent.md">docs/architecture/robot-use-agent.md</a><span>RUA 架构</span></li>
+          <li><a href="docs/experiments/rua-ollama-smoke-2026-12-17.md">docs/experiments/rua-ollama-smoke-2026-12-17.md</a><span>Ollama smoke</span></li>
+          <li><a href="docs/experiments/fault-matrix-2026-12-17.md">docs/experiments/fault-matrix-2026-12-17.md</a><span>故障矩阵</span></li>
+        </ul>
+      </div>
+    </div>
+    <p class="footer-meta mono">RUA / CUA Console · NOT PRODUCTION READY · 运行数据只来自接口实时响应，前端没有模拟状态机；当前为 dev-sim 开发模式，不是生产/真实机器人控制器；实验记录为 2026-12-17 本机归档快照。</p>
+  </footer>
+</body>
+</html>

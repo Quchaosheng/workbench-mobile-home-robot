@@ -43,6 +43,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /opt/workbench_source
 
 COPY docker/apt-packages.txt /tmp/apt-packages.txt
+# Targeted Ubuntu 24.04 security updates for base packages flagged by the
+# container supply-chain scan; this is not a blanket base-image upgrade.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     set -eux; \
@@ -60,6 +62,13 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       'Acquire::https::Proxy::packages.ros.org "DIRECT";' \
       > /etc/apt/apt.conf.d/80-workbench-retries; \
     apt-get update; \
+    apt-get install -y --no-install-recommends \
+      apt=2.8.4ubuntu0.1 libapt-pkg6.0t64=2.8.4ubuntu0.1 \
+      login=1:4.13+dfsg1-4ubuntu3.4 passwd=1:4.13+dfsg1-4ubuntu3.4; \
+    test "$(dpkg-query -W -f='${Version}' apt)" = "2.8.4ubuntu0.1"; \
+    test "$(dpkg-query -W -f='${Version}' libapt-pkg6.0t64)" = "2.8.4ubuntu0.1"; \
+    test "$(dpkg-query -W -f='${Version}' login)" = "1:4.13+dfsg1-4ubuntu3.4"; \
+    test "$(dpkg-query -W -f='${Version}' passwd)" = "1:4.13+dfsg1-4ubuntu3.4"; \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
     install -d -m 0755 /etc/apt/keyrings; \
     curl --fail --silent --show-error --location \

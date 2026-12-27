@@ -1,0 +1,51 @@
+{
+  "issue": "rua-live-gate-cancel-2026-12-18",
+  "human_owner": "Quchaosheng",
+  "objective": "Align SkillRuntimeGate timeout semantics with det-embodied-rt: on deadline send CANCEL and wait at most cancel_confirm_s; report the inner adapter's real terminal result only when the worker has ended, otherwise leave the runtime CancelRequested and report timeout as unconfirmed.",
+  "allowed_paths": [
+    "services/agent_runtime/workbench_agent_runtime/skill_runtime_gate.py",
+    "apps/rua-console/README.md",
+    "apps/rua-console/test_fault_matrix.py",
+    "apps/rua-console/test_live_gate.py",
+    "docs/task_packets/rua-live-gate-cancel.json"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/agent_runtime/workbench_agent_runtime/execution_controller.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "deadline reached: gate sends CANCEL and joins the inner worker for at most cancel_confirm_s",
+    "worker ended before grace expires: gate reports the real ActionResult (Completed -> REPORT COMPLETED 0, canceled -> REPORT CANCELED 1, other/Failed -> REPORT FAILED 1) and marks late spans/evidence",
+    "late success is never reported as CANCELED; adapter exception reports FAILED 2; non-ActionResult reports FAILED 3",
+    "worker still alive after grace: outcome TIMEOUT / SENT / UNCONFIRMED, evidence det-skill:{id}:unconfirmed:late, no REPORT is sent",
+    "existing replay console mode remains the default and unchanged"
+  ],
+  "commands": [
+    "python -B apps/rua-console/test_fault_matrix.py",
+    "python -B apps/rua-console/test_live_gate.py",
+    "python -B apps/rua-console/verify.py",
+    "python -m pytest tests/unit/test_robot_use_agent.py tests/unit/test_execution_controller.py -q"
+  ],
+  "evidence": [
+    "apps/rua-console/test_fault_matrix.py: 23 checks PASS",
+    "apps/rua-console/test_live_gate.py: 69 checks PASS",
+    "apps/rua-console/verify.py: ALL PASS (89 passed, 0 failed)",
+    "ruff check / ruff format --check: passed on changed files"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, libs/contracts/, sim/, robot/control/ or firmware/",
+    "would need a real robot or det runner in a realtime hardware loop to claim hardware behavior"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "a worker still running after cancel_confirm_s remains unconfirmed until it exits; the runtime stays CancelRequested and the gate does not send a terminal REPORT",
+    "local deterministic runner + fake world only; not real robot evidence"
+  ]
+}
