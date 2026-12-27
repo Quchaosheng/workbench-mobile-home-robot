@@ -93,6 +93,7 @@ class ObservationIngestionAdapter:
         maximum_age: timedelta = timedelta(seconds=1),
         maximum_future_skew: timedelta = timedelta(milliseconds=50),
         duplicate_window_size: int = 1024,
+        calibration_expiries: Mapping[tuple[str, str], datetime | str] | None = None,
     ) -> None:
         if not callable(now):
             raise ValueError("now must be callable")
@@ -123,8 +124,30 @@ class ObservationIngestionAdapter:
             calibration_by_key[key] = calibration
         if not calibration_by_key:
             raise ValueError("at least one calibration is required")
+        expiries_by_key: dict[tuple[str, str], datetime] = {}
+        if calibration_expiries is not None:
+            if not isinstance(calibration_expiries, Mapping):
+                raise ValueError("calibration_expiries must be a mapping or None")
+            for key, value in calibration_expiries.items():
+                if not isinstance(key, tuple) or len(key) != 2:
+                    raise ValueError("calibration_expiries keys must be (camera_id, revision) tuples")
+                if key not in calibration_by_key:
+                    raise ValueError(f"calibration expiry names an unknown calibration {key!r}")
+                if isinstance(value, datetime):
+                    expiry = value
+                elif isinstance(value, str):
+                    try:
+                        expiry = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    except ValueError as exc:
+                        raise ValueError(f"calibration expiry for {key!r} must be an ISO-8601 timestamp") from exc
+                else:
+                    raise ValueError(f"calibration expiry for {key!r} must be a datetime or ISO-8601 string")
+                if expiry.tzinfo is None:
+                    raise ValueError(f"calibration expiry for {key!r} must include a timezone")
+                expiries_by_key[key] = expiry.astimezone(UTC)
 
         self._calibrations = calibration_by_key
+        self._calibration_expiries = expiries_by_key
         self._now = now
         self._sink = sink
         self._minimum_confidence = float(minimum_confidence)
@@ -175,6 +198,12 @@ class ObservationIngestionAdapter:
         if not isinstance(now, datetime) or now.tzinfo is None:
             raise ObservationRejected("injected clock must return a timezone-aware datetime")
         now = now.astimezone(UTC)
+        expiry = self._calibration_expiries.get((camera_id, calibration_revision))
+        if expiry is not None and now > expiry:
+            raise ObservationRejected(
+                f"calibration revision {calibration_revision!r} for camera {camera_id!r} expired at "
+                f"{expiry.isoformat()}"
+            )
         age = now - observed_at
         if age > self._maximum_age:
             raise ObservationRejected(f"Observation is stale by {age.total_seconds():.6f} seconds")

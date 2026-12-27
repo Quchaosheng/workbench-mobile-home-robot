@@ -1,0 +1,17 @@
+{
+  "schema_version": "calibration-procedure-v1",
+  "procedure": "pinhole-eye-in-hand-v1",
+  "required_target_type": "planar-checkerboard-8x5-40mm",
+  "minimum_view_count": 4,
+  "minimum_sample_count": 32,
+  "minimum_x_span_m": 0.25,
+  "minimum_y_span_m": 0.14,
+  "minimum_z_span_m": 0.08,
+  "acceptance_residual_px": 1.0,
+  "acceptance_residual_m": 0.005,
+  "expiry_days": 30,
+  "source_frame": "camera_optical",
+  "target_frame": "workbench",
+  "clock_id": "wall",
+  "minimum_extrinsic_sample_count": 16
+}
