@@ -1,0 +1,50 @@
+{
+  "issue": "dependabot-python-2026-12-27",
+  "human_owner": "Quchaosheng",
+  "objective": "Accept the Dependabot python-dependencies bump (ruff 0.17.8, glfw, mujoco, pyopengl) with a regenerated hash-checked lock and a Task Packet authorizing exactly the changed paths.",
+  "allowed_paths": [
+    "docker/python-constraints.txt",
+    "docker/requirements-dev.lock",
+    "docs/task_packets/dependabot-python-2026-12-27.json",
+    "pyproject.toml",
+    "requirements-mujoco.txt"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "sim/**",
+    "robot/control/**",
+    "firmware/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "pyproject.toml and requirements-mujoco.txt carry the bumped versions",
+    "docker/requirements-dev.lock is regenerated from the declared requirements and verifies without network",
+    "docker/python-constraints.txt stays consistent with the MuJoCo environment",
+    "Task Packet validation and lock verification pass"
+  ],
+  "commands": [
+    "python tools/scripts/lock_python_dependencies.py verify",
+    "python tools/scripts/check_task_packet.py docs/task_packets/dependabot-python-2026-12-27.json",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "lock verify output",
+    "Task Packet validation output",
+    "git diff --stat output"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, sim/, robot/control/ or firmware/",
+    "regenerated lock fails verification or introduces unreviewed major upgrades"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "Dependency bumps can change lint/format behavior; CI foundation-checks remains the final gate",
+    "The lock was regenerated on Linux x86_64 like the CI runner"
+  ]
+}
