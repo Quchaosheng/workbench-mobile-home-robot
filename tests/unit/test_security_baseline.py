@@ -39,7 +39,9 @@ def test_security_workflow_is_pinned_and_least_privileged() -> None:
     assert "continue-on-error: true" not in codeql_c_cpp
 
     dependency_review = _job_block(workflow, "dependency-review")
-    assert "if: github.event_name == 'pull_request'" in dependency_review
+    assert "if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'" in dependency_review
+    assert "base-ref: ${{ github.event.pull_request.base.sha || inputs.base_ref }}" in dependency_review
+    assert "head-ref: ${{ github.event.pull_request.head.sha || github.sha }}" in dependency_review
     assert "security-events: write" not in dependency_review
     assert "fail-on-severity: high" in dependency_review
 

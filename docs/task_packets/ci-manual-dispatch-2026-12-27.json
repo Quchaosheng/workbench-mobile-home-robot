@@ -1,0 +1,49 @@
+{
+  "issue": "ci-manual-dispatch-2026-12-27",
+  "human_owner": "Quchaosheng",
+  "objective": "Let the existing CI and security workflows validate an exact branch head through workflow_dispatch, so required checks can run on a branch even when no pull request can be opened; keep dependency review honest by passing explicit base/head refs on manual runs.",
+  "allowed_paths": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/security.yml",
+    "docs/task_packets/ci-manual-dispatch-2026-12-27.json",
+    "tests/unit/test_security_baseline.py"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "sim/**",
+    "robot/control/**",
+    "firmware/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "ci.yml can be dispatched manually while keeping its pull_request and push[main] triggers unchanged",
+    "security.yml keeps generating codeql checks on pull_request, push and manual dispatch",
+    "dependency-review runs for pull_request and workflow_dispatch; manual runs pass explicit base-ref/head-ref inputs instead of relying on pull_request context",
+    "Task Packet validation and the security baseline test pass"
+  ],
+  "commands": [
+    "python -m pytest tests/unit/test_security_baseline.py -q",
+    "python tools/scripts/check_task_packet.py docs/task_packets/ci-manual-dispatch-2026-12-27.json",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "pytest output for test_security_baseline.py",
+    "Task Packet validation output",
+    "git diff --stat output"
+  ],
+  "stop_conditions": [
+    "requires weakening a required status check or removing a trigger",
+    "requires changing interfaces/, sim/, robot/control/ or firmware/"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "Manual dependency review compares the selected base ref to the dispatched commit; it does not replace the pull-request review flow",
+    "A workflow_dispatch run is an explicit human/automation action, not a new merge gate; required checks still gate the branch"
+  ]
+}
