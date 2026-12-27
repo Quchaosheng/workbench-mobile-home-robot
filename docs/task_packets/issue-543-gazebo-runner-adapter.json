@@ -1,0 +1,87 @@
+{
+  "issue": 543,
+  "human_owner": "Quchaosheng",
+  "objective": "Implement the reference adapter behind the documented WORKBENCH_GAZEBO_COMMAND hook in sim/runner/: validate a manifest and its committed bounds before any simulator starts, resolve and pass seed, world version, fault type and timeout, run one bounded simulator process per manifest in an isolated run directory, discard stale or partial event logs, validate the emitted log with the existing validator, and record the resolved invocation plus the 'physics event order may differ' caveat. Real-Gazebo execution is blocked on this host and is reported as NOT_EXECUTED, not simulated.",
+  "decision_supported": "Can the WORKBENCH_GAZEBO_COMMAND hook be satisfied by a bounded adapter that fails closed without a simulator, rather than by publishing NOT_EXECUTED forever? Yes for the adapter contract and failure paths; reaching a real GAZEBO-class run still needs a Gazebo binary and a scenario driver, neither of which exists in this repository or on this host.",
+  "allowed_paths": [
+    "sim/runner/**",
+    "tests/unit/test_gazebo_runner.py",
+    "docs/task_packets/issue-543-gazebo-runner-adapter.json"
+  ],
+  "read_only_paths": [
+    "tools/scripts/sim_cli.py",
+    "sim/scenarios/**",
+    "sim/worlds/**",
+    "libs/kernel/workbench/kernel/run_provenance.py",
+    "tools/scripts/check_run_provenance.py",
+    "tools/scripts/check_scenario_contract.py",
+    "tools/scripts/run_evaluation.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/**",
+    "hardware/**"
+  ],
+  "input_refs": [
+    "sim/README.md",
+    "tools/scripts/sim_cli.py",
+    "tools/scripts/scenario_tools.py",
+    "tools/scripts/validate_scenarios.py",
+    "tools/scripts/run_evaluation.py",
+    "tools/scripts/check_run_provenance.py",
+    "libs/kernel/workbench/kernel/run_provenance.py",
+    "sim/scenarios/frozen/normal-001.json",
+    "docs/evaluation/issue-68-frozen-regression-evidence.md"
+  ],
+  "outputs": [
+    "sim/runner/gazebo_runner.py",
+    "sim/runner/fixtures/fixture_simulator.py",
+    "sim/runner/README.md",
+    "tests/unit/test_gazebo_runner.py"
+  ],
+  "acceptance": [
+    "a manifest outside its committed bounds (seed, timeout_s, oracle_allowed, scenario_id, world_version, fault_type, task_id) is refused before the simulator driver starts and the run records NOT_EXECUTED",
+    "the resolved run passes the manifest seed, world version, fault type and timeout to the driver and records them in gazebo-adapter.json",
+    "the adapter emits/accepts the existing event-log contract through run_evaluation.validate_event_log; check_run_provenance accepts a bundle produced through the hook",
+    "the adapter never writes release_eligible; metadata and adapter record keep it false",
+    "a missing driver executable, a missing world, a crashed driver, a timed-out driver and an invalid/empty event log each exit non-zero with a named reason and never produce a pass",
+    "the same manifest and seed produce the same materialised scene and scene hash across runs; the run record states physics event order may differ",
+    "a pre-existing events.jsonl in the output directory is removed before launch and cannot be counted as the new run's log",
+    "reaching a real GAZEBO environment class is NOT achieved: no Gazebo binary, ros_gz packages or scenario driver exist on this host/repository, so it is recorded as blocked rather than faked"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_gazebo_runner.py -v",
+    "python3 tools/scripts/sim_cli.py doctor",
+    "python3 tools/scripts/sim_cli.py run normal-001 --runner gazebo",
+    "python3 tools/scripts/sim_cli.py run --all --runner gazebo",
+    "python3 tools/scripts/check_run_provenance.py --runs-root runs/provenance-check",
+    "python3 -m ruff check sim/runner/gazebo_runner.py sim/runner/fixtures/fixture_simulator.py tests/unit/test_gazebo_runner.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-543-gazebo-runner-adapter.json"
+  ],
+  "evidence": [
+    "pytest transcript for tests/unit/test_gazebo_runner.py covering refusal paths, timeout, crash, stale log, invalid logs and the sim_cli hook mechanics with the stand-in driver",
+    "sim_cli doctor output showing gz=null and simulator_ready=false on this host",
+    "sim_cli run normal-001 --runner gazebo output showing NOT_EXECUTED exit code 2 when no hook is configured",
+    "bundle evidence from the hook mechanics test: metadata, events.jsonl marked stand-in-fixture, gazebo-adapter.json and check_run_provenance PASS in a temporary directory only",
+    "ruff check transcript"
+  ],
+  "stop_conditions": [
+    "stop if reaching a real GAZEBO class would require fabricating a simulator or editing an existing scenario's labels",
+    "stop if the adapter needs a change to tools/scripts/sim_cli.py, which this issue forbids",
+    "stop if the driver would share world state between manifests instead of running one isolated process per manifest",
+    "real Gazebo execution is blocked until a Gazebo installation and a ROS 2 scenario driver that applies seed/fault/timeout and emits the event-log contract exist"
+  ],
+  "max_iterations": 10,
+  "data_classification": "public repository source, documentation and test fixtures; no secrets, personal data, credentials or physical measurement data",
+  "model_policy": "AI may write the adapter, the clearly labelled stand-in test double, its README and tests; a named human Owner accepts the simulator-driver command contract and the NOT_EXECUTED outcome on this host",
+  "risks_and_fallbacks": [
+    "a test double driven through the hook would be labelled EXECUTED/GAZEBO by sim_cli; fallback is that the fixture marks every event fixture=true, the tests use temp dirs only and the README states it is never evidence, so no committed or cited run claims Gazebo",
+    "sim_cli maps any started-but-non-zero runner to FAILED rather than NOT_EXECUTED; fallback is that the adapter records NOT_EXECUTED in gazebo-adapter.json and stderr.log, and the outer status remains a non-pass, with the classification gap reported",
+    "the issue text names check_scenario_contract.py as an event-log checker, but that script validates registry manifests; fallback is that the adapter uses the real event-log validator run_evaluation.validate_event_log (the same one sim_cli applies) and reports the mismatch",
+    "a stale event log could satisfy a failed simulator; fallback is that the adapter unlinks --output before launch and again on every failure path",
+    "rollback is removing sim/runner; sim_cli falls back to NOT_EXECUTED when WORKBENCH_GAZEBO_COMMAND is unset"
+  ]
+}
