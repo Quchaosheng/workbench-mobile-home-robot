@@ -31,6 +31,141 @@ import description_model as model
 TOLERANCE_M = 1e-6
 TOLERANCE_RAD = 1e-9
 
+REVISION_D_DIR = Path(__file__).resolve().parents[1]
+CONTROLLERS_YAML = REVISION_D_DIR / "revision_d_controllers.yaml"
+CONTROL_XACRO = REVISION_D_DIR / "revision_d_ros2_control.xacro"
+
+# Issue #548: the two neck axes are the only joints this issue adds to the
+# controller set. The map is deliberately explicit: a renamed controller or a
+# merged head group must fail validation instead of silently passing as "some
+# controller mentions the neck".
+NECK_CONTROLLERS = {
+    "neck_pan_controller": ("neck_pan_joint", "pan"),
+    "neck_tilt_controller": ("neck_tilt_joint", "tilt"),
+}
+
+
+def _load_controllers() -> dict:
+    import yaml
+
+    return yaml.safe_load(CONTROLLERS_YAML.read_text(encoding="utf-8"))
+
+
+def _declared_control_interfaces() -> dict[str, dict[str, set[str]]]:
+    """Command and state interfaces the ros2_control declaration exposes.
+
+    Read from the xacro source rather than an expanded URDF so the check also
+    works when xacro is unavailable; the ``ros2_control`` block is literal XML
+    inside the macro and parses without expansion.
+    """
+    root = ET.parse(CONTROL_XACRO).getroot()
+    interfaces: dict[str, dict[str, set[str]]] = {}
+    for joint in root.iter("joint"):
+        name = joint.get("name")
+        if not name:
+            continue
+        entry = interfaces.setdefault(name, {"command": set(), "state": set()})
+        for command in joint.findall("command_interface"):
+            entry["command"].add(command.get("name", ""))
+        for state in joint.findall("state_interface"):
+            entry["state"].add(state.get("name", ""))
+    return interfaces
+
+
+def _validate_controller_contract(report: Report, limits: dict, spec: dict) -> None:
+    """Check the named controller set against the model and the spec (#548).
+
+    A controller whose joint does not exist, a generic whole-body group, a neck
+    controller that claims a second joint, or a missing command interface would
+    each read in configuration as if the motion were reachable. These checks
+    fail closed on all four.
+    """
+    controllers = _load_controllers()
+    manager = controllers.get("controller_manager", {}).get("ros__parameters", {})
+    declared = {
+        name: entry.get("type") for name, entry in manager.items() if isinstance(entry, dict) and "type" in entry
+    }
+
+    report.check(
+        "joint_group_position_controller" not in CONTROLLERS_YAML.read_text(encoding="utf-8"),
+        "a whole-body joint group controller must not appear in revision_d_controllers.yaml",
+    )
+
+    # Every non-neck controller configured here must name real joints, so the
+    # neck checks below cannot be satisfied by a facade over a missing joint.
+    configured_joints: dict[str, list[str]] = {}
+    for name in declared:
+        parameters = controllers.get(name, {}).get("ros__parameters", {})
+        joints = list(parameters.get("joints", []))
+        configured_joints[name] = joints
+        for joint in joints:
+            report.check(joint in limits, f"controller {name} names unknown joint {joint}")
+
+    interfaces = _declared_control_interfaces()
+    for name, (joint, axis) in NECK_CONTROLLERS.items():
+        report.check(
+            declared.get(name) == "joint_trajectory_controller/JointTrajectoryController",
+            f"neck controller {name} must be a joint_trajectory_controller, got {declared.get(name)!r}",
+        )
+        report.check(
+            configured_joints.get(name) == [joint],
+            f"neck controller {name} must claim exactly [{joint}], got {configured_joints.get(name)}",
+        )
+        declared_interface = interfaces.get(joint)
+        report.check(
+            declared_interface is not None,
+            f"ros2_control declares no interface for {joint}, so {name} could not command it",
+        )
+        if declared_interface is not None:
+            report.check(
+                "position" in declared_interface["command"],
+                f"{joint} needs a position command interface for {name}",
+            )
+            report.check(
+                {"position", "velocity"} <= declared_interface["state"],
+                f"{joint} needs position and velocity state interfaces for {name}, got {declared_interface['state']}",
+            )
+
+        # Limits are declared in the URDF <limit> and validated from
+        # head.pan_deg / head.tilt_deg; the controller's trajectory validation
+        # refuses a target outside them. Assert the anchor AND that the limit
+        # is finite, because a missing limit would turn refusal into pass-through.
+        span_deg = float(spec["head"][f"{axis}_deg"])
+        expected = math.radians(span_deg / 2.0)
+        entry = limits.get(joint)
+        report.check(entry is not None, f"missing {joint} limit for {name}")
+        if entry is not None:
+            report.check(
+                math.isclose(entry["lower"], -expected, abs_tol=TOLERANCE_RAD)
+                and math.isclose(entry["upper"], expected, abs_tol=TOLERANCE_RAD),
+                f"{joint} limits [{entry['lower']:.9f}, {entry['upper']:.9f}] do not match "
+                f"design-spec.json#/head/{axis}_deg = {span_deg} total",
+            )
+            report.check(
+                math.isfinite(entry["lower"]) and math.isfinite(entry["upper"]),
+                f"{joint} has a non-finite limit, which would disable refusal",
+            )
+
+    # Exactly one controller may own each neck joint. A second controller
+    # claiming the same joint would race the first while both look "named".
+    for joint, _axis in NECK_CONTROLLERS.values():
+        owners = [name for name, joints in configured_joints.items() if joint in joints]
+        report.check(len(owners) == 1, f"neck joint {joint} must have exactly one controller, got {owners}")
+
+    # The tool actuator is a declared gap in this issue: design-spec has tool
+    # service data but no electrical actuator interface or joint, so there is
+    # no joint to expose and no controller may pretend to command one.
+    tool_actuator_controllers = [
+        name
+        for name, joints in configured_joints.items()
+        if any(joint.startswith("tool") or "gripper" in joint for joint in joints)
+    ]
+    report.check(
+        not tool_actuator_controllers,
+        "tool actuator has no modelled joint or electrical interface yet; refusing to declare a "
+        f"controller for it: {tool_actuator_controllers}",
+    )
+
 
 @dataclass
 class Report:
@@ -388,6 +523,9 @@ def validate(root: ET.Element) -> Report:
         len(sensor_names) == len(set(sensor_names)),
         f"sensor names must be unique, got {sensor_names}",
     )
+
+    # ------------------------------------------------------- controller set (#548)
+    _validate_controller_contract(report, limits, spec)
 
     return report
 

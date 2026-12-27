@@ -1,0 +1,12 @@
+<library path="workbench_mobile_base">
+  <class
+    name="workbench_mobile_base/SteerDriveController"
+    type="workbench_mobile_base::SteerDriveController"
+    base_class_type="controller_interface::ChainableControllerInterface">
+    <description>
+      Bounded body-twist to four steer-drive modules, with wheel odometry from
+      measured joint state. Refuses invalid, over-limit and out-of-steer-range
+      commands instead of clamping them.
+    </description>
+  </class>
+</library>

@@ -1,0 +1,27 @@
+# Bounded navigation speeds for the Revision D mobile base (Issue #557).
+#
+# The hard bounds are not tuning choices:
+#   max_linear_mps  = hardware/mechanical/design-spec.json#/chassis/maximum_navigation_speed_mps
+#                     (the same 1.2 m/s ADR-0007 records as the safe speed target)
+#   max_angular_rps = derived from the wheel-speed bound: 1.2 m/s divided by the
+#                     distance from the base centre to a module,
+#                     hypot(chassis.track/2, chassis.wheelbase/2) = 0.30155 m,
+#                     gives 3.98 rad/s for rotate-in-place. ADR-0007 records no
+#                     angular value, so this is a derivation, not a quoted one.
+#
+# No Gazebo run or bench measurement supports either number yet: they are an
+# analytical parameter and stay ESTIMATE. `tools/nav2_config.py` recomputes the
+# angular bound from the spec and refuses a YAML that disagrees, so an edit to
+# one file cannot silently loosen the other.
+version: navigation-limits-v1
+hard_bounds:
+  max_linear_mps: 1.2
+  max_angular_rps: 3.98
+defaults:
+  # Defaults are what nav2_params.yaml is required to carry. A deployment
+  # override may only make them tighter (see apply_override in tools/nav2_config.py).
+  max_linear_mps: 1.2
+  max_angular_rps: 1.0
+provenance:
+  max_linear_mps: "design-spec.json#/chassis/maximum_navigation_speed_mps; ADR-0007 safe speed row (ESTIMATE)"
+  max_angular_rps: "derived: maximum_navigation_speed_mps / hypot(track/2, wheelbase/2); ADR-0007 records no angular value"

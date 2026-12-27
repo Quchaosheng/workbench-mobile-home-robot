@@ -408,3 +408,146 @@ def test_migration_note_states_the_tabletop_boundary() -> None:
     migration = (REVISION_D / "MIGRATION.md").read_text(encoding="utf-8")
     assert "workbench.urdf.xacro" in migration
     assert "does not" in migration.lower()
+
+
+# --------------------------------------------------- neck controllers (Issue #548)
+
+
+class TestNeckControllers:
+    """Two named single-joint controllers expose the neck without a whole-body group.
+
+    The tool actuator half of #548 is deliberately absent: design-spec.json
+    defines tool services (24 V, CAN-FD, tool_id, force_torque) but no electrical
+    actuator interface or joint, which is the issue's declared stop condition.
+    Declaring a controller for a joint that does not exist would make an
+    uncommanded state look commanded, so the gap stays visible instead.
+    """
+
+    @staticmethod
+    def _controllers() -> dict:
+        import yaml
+
+        return yaml.safe_load((REVISION_D / "revision_d_controllers.yaml").read_text(encoding="utf-8"))
+
+    def test_two_named_neck_controllers_are_declared(self) -> None:
+        controllers = self._controllers()
+        manager = controllers["controller_manager"]["ros__parameters"]
+        for name in ("neck_pan_controller", "neck_tilt_controller"):
+            assert manager[name]["type"] == "joint_trajectory_controller/JointTrajectoryController"
+
+    def test_each_neck_controller_claims_exactly_one_joint(self) -> None:
+        controllers = self._controllers()
+        assert controllers["neck_pan_controller"]["ros__parameters"]["joints"] == ["neck_pan_joint"]
+        assert controllers["neck_tilt_controller"]["ros__parameters"]["joints"] == ["neck_tilt_joint"]
+
+    def test_neck_controllers_command_position_interfaces(self) -> None:
+        controllers = self._controllers()
+        for name in ("neck_pan_controller", "neck_tilt_controller"):
+            parameters = controllers[name]["ros__parameters"]
+            assert parameters["command_interfaces"] == ["position"]
+            assert parameters["state_interfaces"] == ["position", "velocity"]
+
+    def test_no_controller_claims_a_whole_body_or_head_group(self) -> None:
+        controllers = self._controllers()
+        manager = controllers["controller_manager"]["ros__parameters"]
+        joints = [
+            joint
+            for name, entry in manager.items()
+            if isinstance(entry, dict)
+            for joint in controllers.get(name, {}).get("ros__parameters", {}).get("joints", [])
+        ]
+        assert "joint_group_position_controller" not in json.dumps(controllers)
+        # A head group would be the one entry claiming both neck joints.
+        assert not any(
+            "neck_pan_joint" in controllers.get(name, {}).get("ros__parameters", {}).get("joints", [])
+            and "neck_tilt_joint" in controllers.get(name, {}).get("ros__parameters", {}).get("joints", [])
+            for name in manager
+        )
+        # No "move everything" entry and no duplicate ownership of a neck axis.
+        assert joints.count("neck_pan_joint") == 1
+        assert joints.count("neck_tilt_joint") == 1
+
+    def test_neck_pan_and_tilt_limits_come_from_the_head_spec(self, root: ET.Element, spec: dict) -> None:
+        limits = model.joint_limits(root)
+        assert limits["neck_pan_joint"]["lower"] == pytest.approx(-3.141592653589793 * 80.0 / 180.0, abs=1e-9)
+        assert limits["neck_pan_joint"]["upper"] == pytest.approx(3.141592653589793 * 80.0 / 180.0, abs=1e-9)
+        assert limits["neck_tilt_joint"]["lower"] == pytest.approx(-3.141592653589793 * 3.0 / 180.0, abs=1e-9)
+        assert limits["neck_tilt_joint"]["upper"] == pytest.approx(3.141592653589793 * 3.0 / 180.0, abs=1e-9)
+        assert spec["head"]["pan_deg"] == 160
+        assert spec["head"]["tilt_deg"] == 6
+
+    def test_ros2_control_exposes_neck_position_commands(self) -> None:
+        control = ET.parse(REVISION_D / "revision_d_ros2_control.xacro").getroot()
+        declared = {
+            joint.get("name"): (
+                {element.get("name") for element in joint.findall("command_interface")},
+                {element.get("name") for element in joint.findall("state_interface")},
+            )
+            for joint in control.iter("joint")
+        }
+        for joint in ("neck_pan_joint", "neck_tilt_joint"):
+            commands, states = declared[joint]
+            assert "position" in commands
+            assert {"position", "velocity"} <= states
+
+    def test_sim_gz_expansion_includes_the_neck_interfaces(self) -> None:
+        document = xacro.process_file(
+            str(DESCRIPTION),
+            mappings={
+                "sim_gz": "true",
+                "controllers_yaml": str(REVISION_D / "revision_d_controllers.yaml"),
+                "ros2_control_xacro": str(REVISION_D / "revision_d_ros2_control.xacro"),
+            },
+        )
+        expanded = ET.fromstring(document.toxml())
+        names = {joint.get("name") for joint in expanded.iter("joint")}
+        assert {"neck_pan_joint", "neck_tilt_joint"} <= names
+
+    def test_launch_starts_both_neck_controllers(self) -> None:
+        source = (REVISION_D / "launch/revision_d.launch.py").read_text(encoding="utf-8")
+        assert 'spawner("neck_pan_controller")' in source
+        assert 'spawner("neck_tilt_controller")' in source
+
+    def test_validator_refuses_a_neck_limit_that_diverges_from_the_spec(self, tmp_path: Path) -> None:
+        source = DESCRIPTION.read_text(encoding="utf-8")
+        mutated = source.replace(
+            '<limit effort="18.0" velocity="1.60" lower="${-neck_pan_limit}" upper="${neck_pan_limit}"/>',
+            '<limit effort="18.0" velocity="1.60" lower="-1.5707963267948966" upper="1.5707963267948966"/>',
+        )
+        assert mutated != source, "the neck pan limit literal moved; update this guard"
+        path = tmp_path / "revision_d.urdf.xacro"
+        path.write_text(mutated, encoding="utf-8")
+        report = validate_description.validate(model.expand(path))
+        assert any("neck_pan_joint limits" in failure for failure in report.failures), report.failures
+
+    def test_validator_refuses_a_second_controller_claiming_a_neck_joint(self, tmp_path: Path, monkeypatch) -> None:
+        import yaml
+
+        controllers = self._controllers()
+        controllers["controller_manager"]["ros__parameters"]["neck_duplicate_controller"] = {
+            "type": "joint_trajectory_controller/JointTrajectoryController"
+        }
+        controllers["neck_duplicate_controller"] = {
+            "ros__parameters": {"joints": ["neck_pan_joint"], "command_interfaces": ["position"]}
+        }
+        path = tmp_path / "controllers.yaml"
+        path.write_text(yaml.safe_dump(controllers), encoding="utf-8")
+        monkeypatch.setattr(validate_description, "CONTROLLERS_YAML", path)
+        root = model.expand()
+        spec = model.load_spec()
+        report = validate_description.Report()
+        validate_description._validate_controller_contract(report, model.joint_limits(root), spec)
+        assert any("exactly one controller" in failure for failure in report.failures), report.failures
+
+    def test_tool_actuator_gap_is_not_papered_over(self, root: ET.Element) -> None:
+        """No tool actuator joint exists yet, so no controller may claim one."""
+        movable_tool_joints = [
+            joint.get("name")
+            for joint in root.findall("joint")
+            if joint.get("type") != "fixed" and (joint.get("name") or "").startswith("tool")
+        ]
+        assert movable_tool_joints == []
+        controllers = (REVISION_D / "revision_d_controllers.yaml").read_text(encoding="utf-8")
+        assert "tool_actuator" not in controllers
+        readme = (REVISION_D / "README.md").read_text(encoding="utf-8")
+        assert "tool actuator" in readme.lower()
