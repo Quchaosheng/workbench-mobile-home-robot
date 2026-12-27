@@ -1,0 +1,53 @@
+{
+  "schema_version": "mobile-base-waypoints-v1",
+  "issue": 575,
+  "note": "Named navigation goals for the household MVP on the committed v0.2 occupancy map. The adapter resolves a navigate target_id to one of these poses only; coordinates are never carried in a SemanticAction.",
+  "map": {
+    "image": "robot/mobile_base/maps/workbench_household_v0.2.pgm",
+    "metadata": "robot/mobile_base/maps/workbench_household_v0.2.yaml",
+    "revision": "workbench-household-v0.2-map-1",
+    "sha256": "a10e6e2675887bab5b307b753260df29b8c5d157f7021c8aae3cffb028f210dd",
+    "resolution_m": 0.05,
+    "origin": [-3.0, -2.5],
+    "size": [120, 100]
+  },
+  "limits": {
+    "max_speed_mps": 1.2,
+    "precision_docking_speed_mps": 0.15,
+    "min_waypoint_clearance_m": 0.3
+  },
+  "waypoints": [
+    {
+      "target_id": "workbench_home",
+      "x": -2.4,
+      "y": -2.0,
+      "yaw_rad": 0.0,
+      "tolerance_m": 0.15,
+      "speed_limit_mps": 1.2
+    },
+    {
+      "target_id": "parcel_shelf",
+      "x": 0.0,
+      "y": 2.0,
+      "yaw_rad": 3.141593,
+      "tolerance_m": 0.1,
+      "speed_limit_mps": 0.15
+    },
+    {
+      "target_id": "washer_front",
+      "x": 2.4,
+      "y": 1.6,
+      "yaw_rad": 1.570796,
+      "tolerance_m": 0.15,
+      "speed_limit_mps": 0.15
+    },
+    {
+      "target_id": "dish_rack_front",
+      "x": 2.4,
+      "y": -1.2,
+      "yaw_rad": -1.570796,
+      "tolerance_m": 0.15,
+      "speed_limit_mps": 0.15
+    }
+  ]
+}
