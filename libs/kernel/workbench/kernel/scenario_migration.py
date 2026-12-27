@@ -16,6 +16,11 @@ Two properties are deliberate, and each has a test:
 * **The adapter is read-only.** Nothing here writes an event, opens a store or
   imports a simulator. It resolves a legacy ``task_id`` to the registry identity
   that now owns it, and reports the deprecation window for the old name.
+* **The window is checked against the project version (Issue #595).** The
+  removal release is compared with ``[project].version`` in ``pyproject.toml``,
+  so a deadline that the project has already passed is a finding (``FAIL``) rather
+  than a green line of output. Reading the version from the manifest means the
+  comparison cannot drift from an actual release.
 
 The registry manifest is the single editable definition. ``sim/scenarios/**``
 stays the regression corpus, and this module is what keeps the two in step.
@@ -26,6 +31,8 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import re
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +43,7 @@ from .scenario_registry import load_registry
 DEFAULT_ROOT = Path.cwd()
 REGISTRY_ROOT = Path("sim/registry")
 SCENARIO_ROOT = Path("sim/scenarios")
+PYPROJECT_PATH = Path("pyproject.toml")
 
 # The deprecation window for the legacy ``task_id`` entry points. The registry
 # identity is authoritative from the release named here; the old name still
@@ -43,12 +51,77 @@ SCENARIO_ROOT = Path("sim/scenarios")
 # The release the registry identity became authoritative, and the release the old
 # task_id entry point is scheduled to be removed. They are deliberately separate:
 # a removal date that is not announced is how an entry point disappears by accident.
+#
+# Issue #595: the original window named ``v0.4``, which never existed as a product
+# release (the line went v0.1.0 .. v1.1.0 and then v2.0.0), so the bridge survived
+# two major versions past its own removal date while the gate printed green. The
+# window is now pinned to a release on the real version line, and
+# ``migration_report`` compares it against ``[project].version`` in pyproject.toml
+# so a slipping window fails instead of printing. See sim/registry/README.md.
 AUTHORITATIVE_RELEASE = "v0.3"
-LEGACY_DEPRECATION_RELEASE = "v0.4"
+LEGACY_DEPRECATION_RELEASE = "v2.1.0"
 MIGRATION_NOTICE = (
     f"the registry identity is authoritative from {AUTHORITATIVE_RELEASE}; the task_id entry point is "
     f"deprecated and scheduled for removal in {LEGACY_DEPRECATION_RELEASE}"
 )
+
+#: Release strings this gate understands: ``vMAJOR.MINOR`` or ``vMAJOR.MINOR.PATCH``,
+#: with the leading ``v`` optional so the pyproject version and the release constant
+#: can be compared without one side being edited to match the other.
+_RELEASE_PATTERN = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?$")
+
+
+def parse_release(value: object) -> tuple[int, int, int]:
+    """Parse a release tag into a comparable ``(major, minor, patch)`` tuple.
+
+    A malformed value is a migration error rather than a silent default: a guard
+    that cannot read its own deadline must fail closed.
+    """
+
+    if not isinstance(value, str) or not value.strip():
+        raise ScenarioMigrationError(
+            f"release must be a non-empty string, got {value!r}",
+            code="SCENARIO_MIGRATION_INVALID_RELEASE",
+            path=str(value),
+        )
+    match = _RELEASE_PATTERN.fullmatch(value.strip())
+    if match is None:
+        raise ScenarioMigrationError(
+            f"{value!r} is not a release tag of the form vMAJOR.MINOR[.PATCH]",
+            code="SCENARIO_MIGRATION_INVALID_RELEASE",
+            path=value.strip(),
+        )
+    major, minor, patch = match.groups()
+    return int(major), int(minor), int(patch or 0)
+
+
+def current_project_version(repo_root: Path = DEFAULT_ROOT) -> str:
+    """Read ``[project].version`` from the repository's pyproject.toml.
+
+    The version is the one thing that says whether a deprecation deadline has been
+    crossed, so it is read from the project manifest rather than copied into this
+    module, where it could drift from an actual release.
+    """
+
+    path = Path(repo_root) / PYPROJECT_PATH
+    try:
+        payload = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ScenarioMigrationError(
+            f"cannot read the project version from {PYPROJECT_PATH}: {exc}",
+            code="SCENARIO_MIGRATION_VERSION_UNAVAILABLE",
+            path=PYPROJECT_PATH.as_posix(),
+        ) from exc
+    project = payload.get("project")
+    version = project.get("version") if isinstance(project, dict) else None
+    if not isinstance(version, str) or not version.strip():
+        raise ScenarioMigrationError(
+            f"{PYPROJECT_PATH} declares no [project].version",
+            code="SCENARIO_MIGRATION_VERSION_UNAVAILABLE",
+            path=PYPROJECT_PATH.as_posix(),
+        )
+    parse_release(version)
+    return version.strip()
 
 
 class ScenarioMigrationError(RuntimeError):
@@ -356,11 +429,44 @@ def migration_report(
             }
         )
 
+    # Issue #595: a removal date that is older than the project version is a
+    # slipped deprecation, not a green line of output. Compare the announced
+    # window against [project].version; either the legacy entry points are gone
+    # or the window is moved on purpose and recorded in sim/registry/README.md.
+    current_version: str | None = None
+    deprecation_overdue = False
+    try:
+        current_version = current_project_version(repo_root)
+    except ScenarioMigrationError as error:
+        findings.append({"code": error.code, "path": error.path or PYPROJECT_PATH.as_posix(), "detail": str(error)})
+    deprecation_key: tuple[int, int, int] | None = None
+    try:
+        deprecation_key = parse_release(LEGACY_DEPRECATION_RELEASE)
+    except ScenarioMigrationError as error:
+        findings.append({"code": error.code, "path": error.path or "LEGACY_DEPRECATION_RELEASE", "detail": str(error)})
+    if current_version is not None and deprecation_key is not None:
+        current_key = parse_release(current_version)
+        if deprecation_key < current_key:
+            deprecation_overdue = True
+            findings.append(
+                {
+                    "code": "SCENARIO_MIGRATION_DEPRECATION_OVERDUE",
+                    "path": PYPROJECT_PATH.as_posix(),
+                    "detail": (
+                        f"the legacy task_id entry point is scheduled for removal in {LEGACY_DEPRECATION_RELEASE}, "
+                        f"which is behind the project version {current_version}; remove it or move the window "
+                        "and record why in sim/registry/README.md"
+                    ),
+                }
+            )
+
     return {
         "migration_version": "scenario-migration-v1",
         "issue": 301,
         "authoritative_release": AUTHORITATIVE_RELEASE,
         "deprecation_release": LEGACY_DEPRECATION_RELEASE,
+        "current_release": current_version,
+        "deprecation_overdue": deprecation_overdue,
         "registry_root": str(registry_root or REGISTRY_ROOT),
         "families": families,
         "findings": findings,
