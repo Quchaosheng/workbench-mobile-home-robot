@@ -24,6 +24,18 @@ controller_manager:
     right_arm_trajectory_controller:
       type: joint_trajectory_controller/JointTrajectoryController
 
+    # Neck pan and tilt (Issue #548). Two named single-joint controllers, not a
+    # head group and not a generic passthrough. Each commands one position
+    # interface; the position and velocity limits come from the URDF <limit>
+    # element (head.pan_deg = 160 total, head.tilt_deg = 6 total), so a target
+    # outside +/-80 deg pan or +/-3 deg tilt is rejected by the controller's
+    # trajectory validation rather than clamped to the boundary.
+    neck_pan_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+    neck_tilt_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
 lift_trajectory_controller:
   ros__parameters:
     joints:
@@ -78,3 +90,37 @@ right_arm_trajectory_controller:
     constraints:
       stopped_velocity_tolerance: 0.01
       goal_time: 2.0
+
+# Neck controllers (#548). One joint each: the head has a 160 degree pan range
+# and a 6 degree tilt range and neither axis belongs to a whole-body group. A
+# target outside the URDF limit is refused by JointTrajectoryController's
+# trajectory validation; there is no clamping path here.
+neck_pan_controller:
+  ros__parameters:
+    joints:
+      - neck_pan_joint
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    constraints:
+      stopped_velocity_tolerance: 0.01
+      goal_time: 1.0
+      neck_pan_joint:
+        goal: 0.017453292519943295  # 1 degree
+
+neck_tilt_controller:
+  ros__parameters:
+    joints:
+      - neck_tilt_joint
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    constraints:
+      stopped_velocity_tolerance: 0.01
+      goal_time: 1.0
+      neck_tilt_joint:
+        goal: 0.017453292519943295  # 1 degree

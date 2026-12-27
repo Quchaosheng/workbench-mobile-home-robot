@@ -66,6 +66,41 @@ The sensor values are fixture choices, not datasheet numbers: the horizontal fie
 of view is not pinned by `design-spec.json`, and the IMU covariances are nominal.
 The file says so at each value, and a test asserts the wording stays.
 
+## Neck controllers (#548)
+
+The head has two revolute axes, `neck_pan_joint` (Z, +/-80 degrees from
+`head.pan_deg = 160`) and `neck_tilt_joint` (Y, +/-3 degrees from
+`head.tilt_deg = 6`). `revision_d_ros2_control.xacro` exposes a position
+command interface and position/velocity state interfaces for both, and
+`revision_d_controllers.yaml` names two single-joint controllers:
+
+| Controller | Joint | Command surface |
+|---|---|---|
+| `neck_pan_controller` | `neck_pan_joint` | `joint_trajectory_controller/JointTrajectoryController` |
+| `neck_tilt_controller` | `neck_tilt_joint` | `joint_trajectory_controller/JointTrajectoryController` |
+
+They are separate named controllers, not a head joint group, so no controller
+can command both neck axes (or the upper body) at once. The position and
+velocity limits live in the URDF `<limit>` element; a target outside them is
+rejected by the trajectory controller's limit validation rather than clamped.
+`validate_description.py` asserts the controller set, the command/state
+interfaces and the two limits against `design-spec.json`.
+
+**The tool actuator half of #548 is not implemented.** `tool_system.services`
+in `design-spec.json` names 24 V, CAN-FD, tool_id and force_torque, and the
+tool dock has three fixed slots, but there is no electrical actuator interface
+and no movable tool/gripper joint in the model. That is the issue's declared
+stop condition, so the description declares no tool actuator controller: a
+controller over a non-existent joint would make an uncommanded state look
+commanded. `validate_description.py` fails if one is added.
+
+**What is not run here:** these controllers are wired in the launch file but no
+Gazebo run, look-around pose delta, grasp-guard refusal or hardware trial has
+been executed. There is also no existing task-level guard on the lift that the
+neck could share; adding that guard belongs to the motion/runtime owners (see
+Task Packet `issue-548-neck-controllers.json`, `stop_conditions`).
+Hardware and HIL stay `NOT_EXECUTED`.
+
 ## What this model does not claim
 
 - **No physical evidence.** Hardware and HIL status are `NOT_EXECUTED`.

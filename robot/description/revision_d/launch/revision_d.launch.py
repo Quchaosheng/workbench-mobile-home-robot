@@ -125,6 +125,11 @@ def _setup(context, *_args, **_kwargs):
     lift = spawner("lift_trajectory_controller")
     left_arm = spawner("left_arm_trajectory_controller")
     right_arm = spawner("right_arm_trajectory_controller")
+    # Neck controllers (Issue #548). They start after the arm stack so a spawn
+    # failure in an existing controller is not masked by a new one, and each
+    # remains an independently named single-joint controller.
+    neck_pan = spawner("neck_pan_controller")
+    neck_tilt = spawner("neck_tilt_controller")
 
     return [
         DeclareLaunchArgument(
@@ -159,6 +164,12 @@ def _setup(context, *_args, **_kwargs):
         RegisterEventHandler(OnProcessExit(target_action=lift, on_exit=_next_if_success("lift controller", left_arm))),
         RegisterEventHandler(
             OnProcessExit(target_action=left_arm, on_exit=_next_if_success("left arm controller", right_arm))
+        ),
+        RegisterEventHandler(
+            OnProcessExit(target_action=right_arm, on_exit=_next_if_success("right arm controller", neck_pan))
+        ),
+        RegisterEventHandler(
+            OnProcessExit(target_action=neck_pan, on_exit=_next_if_success("neck pan controller", neck_tilt))
         ),
         Node(
             package="rviz2",
