@@ -1,0 +1,93 @@
+{
+  "issue": 544,
+  "human_owner": "Quchaosheng",
+  "objective": "Create one composed bringup launch under robot/bringup that resolves the documented argument surface (robot, world, map, with_nav2, with_moveit, with_perception, with_runtime), keeps every optional group off by default, refuses missing dependencies and missing world/map with named BRINGUP_* codes before any node starts, includes the existing description/ros2_control/Nav2/MoveIt/perception/runtime launches, and publishes a machine-readable component list with resolved parameters and health domains for the run record.",
+  "decision_supported": "Can one launch entry point replace starting each component by hand without silently starting a partial robot or enabling motion? Yes for the argument surface, preflight and composition plan; a full-group headless Gazebo run is NOT achieved because this host has no Gazebo binary and no ros_gz_sim/nav2/moveit/controller_manager packages, and that refusal is recorded rather than faked.",
+  "allowed_paths": [
+    "robot/bringup/**",
+    "tests/unit/test_bringup_plan.py",
+    "docs/task_packets/issue-544-bringup-launch.json"
+  ],
+  "read_only_paths": [
+    "robot/description/revision_d/launch/**",
+    "robot/description/revision_d/revision_d_controllers.yaml",
+    "robot/control/**",
+    "apps/dashboard/data/health/health.jsonl",
+    "integrations/embodied_agent_runtime/ros2_ws/**",
+    "sim/worlds/**",
+    "robot/mobile_base/maps/**",
+    "Makefile"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "services/**",
+    "hardware/**",
+    "libs/contracts/**"
+  ],
+  "input_refs": [
+    "robot/bringup/README.md",
+    "robot/description/revision_d/launch/revision_d.launch.py",
+    "robot/control/workbench_motion/launch/sim_control.launch.py",
+    "robot/control/workbench_motion/launch/move_group.launch.py",
+    "apps/dashboard/data/health/health.jsonl",
+    "sim/worlds/workbench_household_v0.2.sdf",
+    "robot/mobile_base/maps/workbench_household_v0.2.yaml",
+    "integrations/embodied_agent_runtime/ros2_ws/src/task_orchestrator/package.xml",
+    "docs/task_packets/issue-542-household-world.json"
+  ],
+  "outputs": [
+    "robot/bringup/package.xml",
+    "robot/bringup/setup.py",
+    "robot/bringup/setup.cfg",
+    "robot/bringup/resource/workbench_bringup",
+    "robot/bringup/workbench_bringup/__init__.py",
+    "robot/bringup/workbench_bringup/plan.py",
+    "robot/bringup/launch/robot.launch.py",
+    "robot/bringup/README.md",
+    "tests/unit/test_bringup_plan.py"
+  ],
+  "acceptance": [
+    "ros2 launch robot/bringup/launch/robot.launch.py --show-args exposes robot, world, map, with_nav2, with_moveit, with_perception, with_runtime, record_dir and repo_root with the documented defaults",
+    "every optional group defaults to false; there is no launch argument that enables motion or sends a goal, and the component list records motion_enabled=false",
+    "enabling an optional group whose packages, executable, module or entry point are absent fails preflight with BRINGUP_MISSING_DEPENDENCY and no partial robot is started; the mobile-arm MoveIt config is reported missing instead of reusing the tabletop one",
+    "a missing world, a missing map and a bad flag produce distinct BRINGUP_* codes and distinct preflight CLI exit codes 10/11/12/13/14; the ROS launch surfaces the same code in its fatal line and exits non-zero",
+    "the revision_d base group starts description, ros2_control and joint_state_broadcaster through the existing revision_d.launch.py once its dependencies are present; the tabletop variant includes sim_control.launch.py",
+    "a successful preflight writes <record_dir>/bringup-components.json containing resolved arguments, world/map paths, enabled groups, components with entry points and health domains, and stated limitations",
+    "PARTIAL: no full-group headless Gazebo run is delivered or claimed: this host has no gz/gazebo binary and no ros_gz_sim/ros_gz_bridge/controller_manager/nav2_bringup/moveit packages, so the base preflight fails with BRINGUP_MISSING_DEPENDENCY",
+    "PARTIAL: aggregate health is mapped per component domain in the component list but not wired into /diagnostics or the dashboard health snapshot, and nodes beyond the included launches' starter chains are not independently supervised"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_bringup_plan.py -v",
+    "source /opt/ros/jazzy/setup.bash",
+    "ros2 launch robot/bringup/launch/robot.launch.py --show-args",
+    "ros2 launch robot/bringup/launch/robot.launch.py robot:=revision_d",
+    "python3 robot/bringup/workbench_bringup/plan.py --robot revision_d --world workbench_household_v0.2.sdf",
+    "python3 -m ruff check robot/bringup/workbench_bringup robot/bringup/launch/robot.launch.py robot/bringup/setup.py tests/unit/test_bringup_plan.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-544-bringup-launch.json"
+  ],
+  "evidence": [
+    "pytest transcript for tests/unit/test_bringup_plan.py covering argument validation, group defaults, dependency refusals, component list artifact, CLI exit codes and real ros2 launch --show-args/refusal paths",
+    "ros2 launch --show-args output listing the documented argument surface",
+    "ros2 launch robot:=revision_d output showing BRINGUP_MISSING_WORLD and non-zero exit with no partial node",
+    "component list JSON written by the injected-probe test showing resolved parameters, components and domains",
+    "ruff check transcript"
+  ],
+  "stop_conditions": [
+    "stop if composing the groups would require editing robot/control/**, robot/description/**, or the runtime packages under integrations/; this issue wires what already exists",
+    "stop if a launch default would enable motion or publish an enable/goal/trajectory",
+    "stop if reaching a full-group Gazebo run would require fabricating a simulator or claiming a run that did not happen",
+    "stop if the health domain vocabulary would need a new domain or schema change; the existing domains are joined as data"
+  ],
+  "max_iterations": 10,
+  "data_classification": "public repository source, documentation and test fixtures; no secrets, personal data, credentials or physical measurement data",
+  "model_policy": "AI may write the bringup package, launch planning, README and tests; a named human Owner (Integration) accepts the composition plan, and Motion/Safety review the controller and STOP boundaries it delegates to included launches",
+  "risks_and_fallbacks": [
+    "a launch that composes missing components could look like support; fallback is that every group is off by default and preflight names the missing dependency before any node starts",
+    "the ROS launch file could fail with an unclear traceback; fallback is the BRINGUP_* fatal line, the same code in the standalone CLI with distinct exit codes, and tests asserting both",
+    "the component list could be mistaken for run evidence; fallback is that it carries limitations and motion_enabled=false and states it does not claim a run happened",
+    "full-group Gazebo and health aggregation cannot be verified here; fallback is that they are listed as PARTIAL/blocked with the exact missing packages and wiring, not reported as done",
+    "rollback removes the workbench_bringup package and launch; each component still starts by hand from its original launch"
+  ]
+}
