@@ -1,0 +1,72 @@
+{
+  "issue": 549,
+  "human_owner": "Quchaosheng",
+  "objective": "Partial software slice: turn one bounded insufficient-evidence retry into an enumerated, bounded viewpoint change through an injected motion port, recording the selected change, measured pose delta and both observation references, with per-step and per-run bounds and no move when the verifier reason names no recoverable gap.",
+  "decision_supported": "Whether the retry policy may command an enumerated neck/base change without inventing neck controllers or a detector: the retry takes only verifier reasons and fixed ViewpointChange values through an injected Motion-owned port; no free-form pose or model output can select a pose. Physical neck/base and detection adapters remain absent, so this is labelled partial.",
+  "allowed_paths": [
+    "services/agent_runtime/workbench_agent_runtime/viewpoint_retry.py",
+    "services/agent_runtime/workbench_agent_runtime/post_action.py",
+    "services/agent_runtime/workbench_agent_runtime/__init__.py",
+    "tests/unit/test_viewpoint_retry.py",
+    "tests/integration/test_post_action_observe_verify.py",
+    "docs/task_packets/issue-549-viewpoint-retry.json"
+  ],
+  "read_only_paths": [
+    "services/agent_runtime/workbench_agent_runtime/next_observation.py",
+    "libs/contracts/workbench_contracts/models.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "services/world_model/**",
+    "interfaces/**",
+    "libs/contracts/**",
+    "firmware/**"
+  ],
+  "input_refs": [
+    "services/agent_runtime/workbench_agent_runtime/post_action.py",
+    "services/agent_runtime/workbench_agent_runtime/next_observation.py",
+    "libs/contracts/workbench_contracts/models.py"
+  ],
+  "outputs": [
+    "services/agent_runtime/workbench_agent_runtime/viewpoint_retry.py",
+    "services/agent_runtime/workbench_agent_runtime/post_action.py",
+    "tests/unit/test_viewpoint_retry.py",
+    "tests/integration/test_post_action_observe_verify.py"
+  ],
+  "acceptance": [
+    "a retry selects only one of six enumerated ViewpointChange values derived from the verifier reason; unknown strings map to no selection and non-enumerated permissions fail closed",
+    "the controller's permitted_changes vetoes base moves while a grasp is held, and the retry records the measured pose delta from before/after controller readings",
+    "per-step and per-run viewpoint budgets are finite and exhausting either returns the existing observation budget exhausted detail",
+    "a verifier reason with no recoverable gap (stale/missing/refuted) attempts no move; a reason that is recoverable but has no permitted untried change stops without commanding motion",
+    "a moved viewpoint that still yields insufficient evidence keeps the existing VERIFICATION_INSUFFICIENT outcome with both observation references on the step record",
+    "the integration test against the real World Model reducer and verifier shows TARGET_NOT_OBSERVED, one neck move, and confirmed verification on the second observation",
+    "with no viewpoint controller injected, the existing same-view retry behaviour and all pre-existing post-action tests are unchanged",
+    "no physical neck controller, base, detector or hardware evidence is claimed; the motion and detection ports are still unimplemented"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_viewpoint_retry.py tests/unit/test_post_action_gate.py tests/integration/test_post_action_observe_verify.py -q",
+    "python3 -m ruff check services/agent_runtime/workbench_agent_runtime/viewpoint_retry.py services/agent_runtime/workbench_agent_runtime/post_action.py tests/unit/test_viewpoint_retry.py tests/integration/test_post_action_observe_verify.py",
+    "python3 -m ruff format --check services/agent_runtime/workbench_agent_runtime/viewpoint_retry.py services/agent_runtime/workbench_agent_runtime/post_action.py tests/unit/test_viewpoint_retry.py tests/integration/test_post_action_observe_verify.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-549-viewpoint-retry.json",
+    "git diff --check"
+  ],
+  "evidence": [
+    "20 passed: 15 unit tests for the enumerated set, bounds, no-gap, permission veto, refusal/failure paths and recording; 5 integration tests including the real World Model two-attempt trace",
+    "the integration trace records obs-far -> NECK_PAN_LEFT (neck_pan_deg -15.0 measured) -> obs-near -> confirmed",
+    "existing post-action gate tests (27) pass unchanged, proving the optional controller preserves rollback behaviour"
+  ],
+  "stop_conditions": [
+    "choosing a viewpoint would require the model to emit a pose or a free-form target",
+    "the change would need a new semantic action, World Model vocabulary, interface schema or robot/control edit",
+    "the change would claim physical neck/base motion or detection evidence",
+    "wiring a real neck/base or detection adapter is blocked on those hardware/controller components and must be a separate issue"
+  ],
+  "max_iterations": 3,
+  "data_classification": "public repository source and deterministic fake-port tests only; no physical motion or camera capture",
+  "model_policy": "AI writes the bounded retry policy and fakes tests; Motion reviewer still owns real neck/base controllers and their limits",
+  "risks_and_fallbacks": [
+    "the per-step bound defaults to one change and per-run to two; both are configurable but hard-capped by MAX_VIEWPOINT_CHANGES_PER_STEP/RUN",
+    "the fake controller measures pose in declared units; real calibration and safety limits belong to Motion and are not invented here",
+    "rollback is omitting viewpoint_controller (or reverting the module); behaviour then returns to same-view re-observation within max_observation_attempts"
+  ]
+}

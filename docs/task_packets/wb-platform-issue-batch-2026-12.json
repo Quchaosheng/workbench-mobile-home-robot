@@ -1,0 +1,96 @@
+{
+  "issue": "wb-platform-batch-2026-12",
+  "issues": [
+    573,
+    549,
+    596,
+    552
+  ],
+  "human_owner": "Quchaosheng",
+  "objective": "Deliver the wb-platform issue batch: ADR-0009 resource claims (#573), bounded enumerated viewpoint retry (#549 partial), operator-actions decision record and pinned test (#596), and BSP image-input refusal diagnostics plus plan consistency (#552 partial). Blocked firmware/hardware/product-register issues (#589, #553, #556, #566) are reported without code changes.",
+  "decision_supported": "One reviewed branch covers four bounded slices; the batch packet authorizes their combined diff while each per-issue packet authorizes its own slice. Hardware/firmware/product decisions stay with named human owners.",
+  "allowed_paths": [
+    "bsp/IMPLEMENTATION_PLAN.md",
+    "bsp/linux/README.md",
+    "bsp/validation/README.md",
+    "bsp/validation/validate_image_inputs.py",
+    "docs/architecture/operator-console-scope.md",
+    "docs/decisions/ADR-0013-operator-actions.md",
+    "docs/task_packets/issue-549-viewpoint-retry.json",
+    "docs/task_packets/issue-552-bsp-image-input-diagnostics.json",
+    "docs/task_packets/issue-573-run-resource-claims.json",
+    "docs/task_packets/issue-596-operator-actions-adr.json",
+    "docs/task_packets/wb-platform-issue-batch-2026-12.json",
+    "libs/kernel/workbench/kernel/run_resources.py",
+    "services/agent_runtime/workbench_agent_runtime/__init__.py",
+    "services/agent_runtime/workbench_agent_runtime/post_action.py",
+    "services/agent_runtime/workbench_agent_runtime/viewpoint_retry.py",
+    "tests/integration/test_post_action_observe_verify.py",
+    "tests/integration/test_run_resource_claims.py",
+    "tests/unit/test_bsp_manifests.py",
+    "tests/unit/test_operator_actions_adr.py",
+    "tests/unit/test_run_resource_claims.py",
+    "tests/unit/test_viewpoint_retry.py"
+  ],
+  "read_only_paths": [
+    "docs/decisions/ADR-0007-household-mvp-baseline.md",
+    "docs/decisions/ADR-0009-run-resource-lifecycle-boundaries.md",
+    "docs/decisions/ADR-0011-stm32-mcu-selection.md",
+    "bsp/image/build-inputs.yaml",
+    "bsp/board-manifest.yaml",
+    "bsp/readiness.yaml"
+  ],
+  "forbidden": [
+    "interfaces/**",
+    "firmware/**",
+    "robot/control/**",
+    "hardware/**",
+    "main"
+  ],
+  "input_refs": [
+    "AGENTS.md",
+    "docs/decisions/ADR-0009-run-resource-lifecycle-boundaries.md",
+    "docs/architecture/operator-console-scope.md",
+    "bsp/board-manifest.yaml"
+  ],
+  "outputs": [
+    "libs/kernel/workbench/kernel/run_resources.py",
+    "services/agent_runtime/workbench_agent_runtime/viewpoint_retry.py",
+    "services/agent_runtime/workbench_agent_runtime/post_action.py",
+    "docs/decisions/ADR-0013-operator-actions.md",
+    "bsp/validation/validate_image_inputs.py"
+  ],
+  "acceptance": [
+    "each per-issue Task Packet validates and matches its commit's changed paths",
+    "the combined branch diff is authorized by this batch packet",
+    "targeted unit and integration suites pass, lint and format pass on changed files, BSP validators pass and documentation references resolve",
+    "no change touches interfaces/, libs/contracts/, robot/control/, firmware/ or hardware/, and no PR is opened or issue commented/closed"
+  ],
+  "commands": [
+    "python3 tools/scripts/check_task_packet.py --all",
+    "python3 -m pytest tests/unit/test_run_resource_claims.py tests/integration/test_run_resource_claims.py tests/unit/test_viewpoint_retry.py tests/unit/test_post_action_gate.py tests/integration/test_post_action_observe_verify.py tests/unit/test_operator_actions_adr.py tests/unit/test_bsp_manifests.py -q",
+    "python3 -m ruff check libs/kernel/workbench/kernel/run_resources.py services/agent_runtime/workbench_agent_runtime bsp/validation/validate_image_inputs.py tests/unit/test_run_resource_claims.py tests/integration/test_run_resource_claims.py tests/unit/test_viewpoint_retry.py tests/integration/test_post_action_observe_verify.py tests/unit/test_operator_actions_adr.py tests/unit/test_bsp_manifests.py",
+    "python3 -m ruff format --check libs/kernel/workbench/kernel/run_resources.py services/agent_runtime/workbench_agent_runtime bsp/validation/validate_image_inputs.py tests/unit/test_run_resource_claims.py tests/integration/test_run_resource_claims.py tests/unit/test_viewpoint_retry.py tests/integration/test_post_action_observe_verify.py tests/unit/test_operator_actions_adr.py tests/unit/test_bsp_manifests.py",
+    "python3 bsp/validation/validate_image_inputs.py",
+    "python3 tools/scripts/check_doc_references.py",
+    "git diff --check"
+  ],
+  "evidence": [
+    "461 passed in the targeted unit/integration run before final packets; the focused batch suite is re-run after commits",
+    "20 resource-claim tests, 15 viewpoint unit tests + 5 real-World-Model integration tests, 5 ADR-pinned tests, 38 BSP manifest tests",
+    "per-issue packets listed in outputs; blocked issues #589, #553, #556, #566 have no diff"
+  ],
+  "stop_conditions": [
+    "hardware selection (PCB MCU swap), firmware HAL target, product owner approval register closure and microphone/speaker speech intake require human owners and are not implemented",
+    "do not push main, open a PR, or comment on/close issues",
+    "do not fabricate hardware, BSP artifact, boot or physical evidence"
+  ],
+  "max_iterations": 3,
+  "data_classification": "public repository source, documentation and deterministic tests; no secrets, personal data or physical measurements",
+  "model_policy": "AI implements only software-bounded slices and drafts decision records; named human owners retain product, hardware, firmware and safety authority",
+  "risks_and_fallbacks": [
+    "splitting into four commits keeps each per-issue Task Packet matching its own diff, while the batch packet authorizes the branch tip",
+    "partial statuses for #549/#552 are explicit and do not claim completion of the whole issue",
+    "rollback strategy: drop the branch or cherry-pick individual commits; no shared runtime safety boundary is modified"
+  ]
+}

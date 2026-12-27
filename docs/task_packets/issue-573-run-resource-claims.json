@@ -1,0 +1,69 @@
+{
+  "issue": 573,
+  "human_owner": "Quchaosheng",
+  "objective": "Enforce the ADR-0009 resource-claim boundary as a fail-closed software slice: durable leases for robot, camera set, workspace and MCU channel in the kernel run-lifecycle layer, refusal of a second claimant with holder and acquisition time, explicit recorded renewal, verified terminal release, restart reclaim of a crashed run's claim, and a finite claim-owned adapter dispatch bound that stops an unbounded retry loop.",
+  "decision_supported": "Whether the first implementation slice may implement ADR-0009 against a proposed record: this slice implements only the claim/lease arbitration and records transitions in a dedicated durable journal, because putting claims in the shared Event Store would widen its contract vocabulary (an explicit stop condition). It grants no concurrency across a shared robot, no safety-MCU authority and no product-level lease guarantee.",
+  "allowed_paths": [
+    "libs/kernel/workbench/kernel/run_resources.py",
+    "tests/unit/test_run_resource_claims.py",
+    "tests/integration/test_run_resource_claims.py",
+    "docs/task_packets/issue-573-run-resource-claims.json"
+  ],
+  "read_only_paths": [
+    "docs/decisions/ADR-0009-run-resource-lifecycle-boundaries.md",
+    "libs/kernel/workbench/kernel/event_store.py",
+    "services/agent_runtime/workbench_agent_runtime/post_action.py"
+  ],
+  "forbidden": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "robot/control/**",
+    "firmware/**",
+    "services/agent_runtime/**"
+  ],
+  "input_refs": [
+    "docs/decisions/ADR-0009-run-resource-lifecycle-boundaries.md",
+    "libs/task_utils/workbench_task_utils/file_lock.py"
+  ],
+  "outputs": [
+    "libs/kernel/workbench/kernel/run_resources.py",
+    "tests/unit/test_run_resource_claims.py",
+    "tests/integration/test_run_resource_claims.py"
+  ],
+  "acceptance": [
+    "a run acquires all declared robot, camera, workspace and MCU-channel claims atomically before its body runs, in the fixed total order, and an out-of-order or duplicate request is refused rather than reordered",
+    "a second run claiming a held resource is refused immediately with holder run id, acquisition time and expiry, and its body never executes",
+    "a claim is a finite lease; an expired claim is recorded as expired, cannot be renewed or revived implicitly, and a new run may acquire after the recorded expiry",
+    "renewal is explicit, extends expiry from the renewal instant and is recorded with its timestamp",
+    "completion, failure and cancellation release every held claim and the release report verifies no residual claim remains",
+    "restart recovery reclaims a crashed process's claim with a recorded reclaim event and reason, while a live process's unexpired claim is left alone",
+    "the claim's own adapter dispatch bound stops a retry loop and records the refusal; lease expiry also stops it",
+    "the shared Event Store is unchanged: claims live in a dedicated durable JSONL journal because widening the event vocabulary is a contract change and a stop condition of the issue"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_run_resource_claims.py tests/integration/test_run_resource_claims.py -q",
+    "python3 -m ruff check libs/kernel/workbench/kernel/run_resources.py tests/unit/test_run_resource_claims.py tests/integration/test_run_resource_claims.py",
+    "python3 -m ruff format --check libs/kernel/workbench/kernel/run_resources.py tests/unit/test_run_resource_claims.py tests/integration/test_run_resource_claims.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-573-run-resource-claims.json",
+    "git diff --check"
+  ],
+  "evidence": [
+    "20 passed: 18 unit tests and 2 integration tests covering holder refusal, explicit renewal, expiry, terminal release, adapter-bound and crash-restart reclaim",
+    "the integration test spawns a real child process that acquires claims and exits without releasing, then a fresh store reclaims the stale claim and records claims_reclaimed with owner_process_not_live",
+    "no event-store or libs/contracts file changed"
+  ],
+  "stop_conditions": [
+    "the claim would need to live in the shared Event Store as a fact or widen its event vocabulary",
+    "the claim would gate, replace or delay the STOP / safety-MCU path",
+    "the change would require editing interfaces/, libs/contracts/, robot/control/ or firmware/",
+    "wiring claims into the CLI run entrypoint (tools/scripts/sim_cli.py) is outside this issue's allowed paths; a follow-up must do that binding"
+  ],
+  "max_iterations": 3,
+  "data_classification": "public repository source and deterministic software tests only; no secrets, personal data or physical measurement",
+  "model_policy": "AI writes code and fakes tests from ADR-0009; a named human Runtime/Motion/Safety owner still accepts any lease or concurrency decision the ADR keeps proposed",
+  "risks_and_fallbacks": [
+    "the claim journal is a separate durable artifact rather than a shared Event Store projection; fallback is to keep it bounded metadata and leave Event Store projection to a contract change",
+    "a live process whose run id is not supplied as live is kept until lease expiry rather than stolen; fallback is conservative refusal",
+    "rollback is removing the module, its tests and the Task Packet; no existing run path imports it yet, so single-run behaviour is unchanged"
+  ]
+}

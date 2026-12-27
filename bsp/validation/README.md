@@ -51,3 +51,11 @@ repository and compares recorded metadata, so an unverified vendor URL cannot
 become a build claim. Keep `build_ready: false` and `status:
 inputs_unresolved` until the artifacts and retrieval records actually exist.
 
+A partially pinned manifest is refused: when `build_ready: true` while any
+placeholder (`TBD_*`, `NOT_BUILT`), missing controlled field or malformed digest
+remains, the validator reports one message per unresolved input group naming the
+fields still open (for example `kernel input is unresolved (config_sha256,
+version)`), plus the group-qualified digest error for a malformed or mismatched
+digest. The committed manifest stays `inputs_unresolved` until a real artifact
+and its retrieval record replace every placeholder.
+

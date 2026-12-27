@@ -2,7 +2,10 @@
 
 The control-plane surface an operator would need — cancel a running task, trigger
 manual recovery, approve a re-attempt, act on reviewed evidence — is not part of
-this release and has no implementation.
+this release and has no implementation. The decision and the authority model for
+the three actions the runtime already asks for (`ask_confirm`, cancel, latch
+release) are recorded in
+[ADR-0013](../decisions/ADR-0013-operator-actions.md).
 
 ## Why this document exists
 

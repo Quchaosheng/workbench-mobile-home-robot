@@ -1,0 +1,75 @@
+{
+  "issue": 596,
+  "human_owner": "Quchaosheng",
+  "objective": "Record ADR-0013 deciding whether an operator action surface exists in the product, separating ask_confirm, cancelling a running task and releasing a safety latch, stating today's runtime behaviour for an unanswered ask_confirm, naming the authority model any future surface must satisfy, and pinning that behaviour with a test.",
+  "decision_supported": "Recommended decision: no operator action surface in this release; ask_confirm is supported only through the existing in-process policy confirmation port, cancellation stays runtime-owned in-process, and latch release is never a console/software action. ADR-0013 lands proposed because Product/Interaction, Safety and Runtime owners must accept it; no endpoint, schema, UI or console is added.",
+  "allowed_paths": [
+    "docs/decisions/ADR-0013-operator-actions.md",
+    "docs/architecture/operator-console-scope.md",
+    "tests/unit/test_operator_actions_adr.py",
+    "docs/task_packets/issue-596-operator-actions-adr.json"
+  ],
+  "read_only_paths": [
+    "docs/product/design-partner-handoff.md",
+    "services/backend/workbench_backend/api-openapi-v1.json",
+    "services/agent_runtime/workbench_agent_runtime/robot_use_agent.py",
+    "services/agent_runtime/workbench_agent_runtime/policy_validator.py",
+    "services/agent_runtime/workbench_agent_runtime/recovery.py",
+    "services/agent_runtime/workbench_agent_runtime/post_action.py"
+  ],
+  "forbidden": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/**",
+    "apps/**",
+    "robot/control/**",
+    "firmware/**"
+  ],
+  "input_refs": [
+    "docs/architecture/operator-console-scope.md",
+    "sim/registry/pick-place-red-block.json",
+    "docs/product/design-partner-handoff.md"
+  ],
+  "outputs": [
+    "docs/decisions/ADR-0013-operator-actions.md",
+    "docs/architecture/operator-console-scope.md",
+    "tests/unit/test_operator_actions_adr.py"
+  ],
+  "acceptance": [
+    "ADR-0013 records, as a proposed decision, that no operator action surface is in this release and names Product/Interaction, Safety and Runtime approval rows",
+    "it distinguishes ask_confirm (a human answer), cancellation of a running task and release of a safety latch, states which is supported and which is explicitly not",
+    "it states what the runtime does today when ask_confirm is reached with no answer: policy confirmation denies with confirmation_required and dispatches no action; semantic ask_confirm is dispatched and gated NOT_A_STATE_CHANGING_ACTION without any answer input; recovery awaiting_confirmation has no answer method",
+    "it states whether today's behaviour is intended: fail-closed confirmation denial is intended; semantic ask_confirm and recovery ask_confirm have no answer path and are recorded limitations, not a passed feature",
+    "it requires any future supported action to have a control boundary separate from /api/v1 reads, authenticated identity per action, an audit record in the existing event vocabulary (or an explicit contract change), and fail-closed behaviour when the console is unreachable",
+    "it states that latch release is never a console/software authority and names who may not act",
+    "no endpoint, schema, event type, UI or console is added; the scope note links to the ADR",
+    "pinned tests fail if the confirmation denial, semantic ask_confirm advance, recovery awaiting state, read-only API methods or key ADR clauses drift without the ADR changing"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_operator_actions_adr.py tests/unit/test_robot_use_agent.py tests/unit/test_post_action_gate.py tests/unit/test_recovery_policy.py -q",
+    "python3 tools/scripts/check_doc_references.py",
+    "python3 -m pytest tests/unit/test_operator_actions_adr.py -q",
+    "python3 -m ruff check tests/unit/test_operator_actions_adr.py",
+    "python3 -m ruff format --check tests/unit/test_operator_actions_adr.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-596-operator-actions-adr.json",
+    "git diff --check"
+  ],
+  "evidence": [
+    "5 passed in tests/unit/test_operator_actions_adr.py; 134 passed across the ADR tests plus robot_use_agent, post_action_gate and recovery_policy suites",
+    "documentation references resolve (187 pages)",
+    "ADR-0013 status is proposed with three REQUIRED owner rows; it adds no endpoint, schema, UI or runtime code"
+  ],
+  "stop_conditions": [
+    "answering whether an operator surface is accepted requires a product-owner decision this task cannot make; the ADR therefore lands proposed with the decision-maker named",
+    "implementing a console, endpoint, authentication stack, schema or UI is out of scope",
+    "the pinned test cannot pass without weakening a frozen confirmation or safety boundary"
+  ],
+  "max_iterations": 2,
+  "data_classification": "public repository documentation and deterministic unit tests; no secrets or personal data",
+  "model_policy": "AI drafts the decision record from committed code; only the named human Product/Interaction, Safety and Runtime owners may accept the scope and authority decisions",
+  "risks_and_fallbacks": [
+    "the recommendation could be read as an accepted product decision; status stays proposed and the approval register keeps it non-authoritative",
+    "semantic ask_confirm remains an open gap; the ADR names it instead of pretending an answer path exists",
+    "rollback is reverting the ADR, the scope-note link and the pinned test; runtime behaviour is untouched"
+  ]
+}
