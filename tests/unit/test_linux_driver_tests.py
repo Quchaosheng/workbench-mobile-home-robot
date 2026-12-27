@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import socket
 import sys
 import threading
 import time
@@ -180,11 +181,17 @@ def _stress_report(profile_name: str = "developer-smoke") -> dict[str, object]:
     stats = next(stage for stage in stages if stage["name"] == "stats_sampling")
     stats["details"] = {"samples": 10, "regressions": 0}
     saturation = next(stage for stage in stages if stage["name"] == "multi_producer_saturation")
+    required_buffer = STRESS.saturation_receive_buffer_bytes(profile.producer_count, profile.frames_per_producer)
     saturation["details"] = {
         "producer_count": profile.producer_count,
         "frames_per_producer": profile.frames_per_producer,
         "max_no_progress_ms": profile.max_no_progress_ms,
         "unexpected_frames": 0,
+        "receive_buffer_required_bytes": required_buffer,
+        "receive_buffer_bytes": required_buffer * 2,
+        "receive_buffer_forced": True,
+        "receiver_drops": 0,
+        "driver_rx_dropped": 0,
         "producers": [{**producer, "can_id": f"0x{0x740 + index:03x}"} for index in range(profile.producer_count)],
     }
     tx_full = next(stage for stage in stages if stage["name"] == "repeated_tx_full")
@@ -327,6 +334,106 @@ def test_saturation_decoder_requires_the_complete_reserved_payload() -> None:
         )
         is None
     )
+
+
+class _FakeReceiveSocket:
+    """Model the Linux SO_RCVBUF/SO_RCVBUFFORCE semantics used by the probe."""
+
+    def __init__(self, *, force_allowed: bool, rmem_max: int) -> None:
+        self.force_allowed = force_allowed
+        self.rmem_max = rmem_max
+        self.rcvbuf = 212992
+        self.calls: list[tuple[int, int, int]] = []
+
+    def setsockopt(self, level: int, option: int, value: int) -> None:
+        self.calls.append((level, option, value))
+        if option == STRESS.SO_RCVBUFFORCE:
+            if not self.force_allowed:
+                raise PermissionError("CAP_NET_ADMIN is required")
+            self.rcvbuf = value * 2
+        else:
+            assert option == socket.SO_RCVBUF
+            self.rcvbuf = max(2304, min(value, self.rmem_max) * 2)
+
+    def getsockopt(self, level: int, option: int, length: int = 0) -> int:
+        assert option == socket.SO_RCVBUF
+        return self.rcvbuf
+
+
+def test_saturation_receive_buffer_covers_the_declared_burst() -> None:
+    for name in ("developer-smoke", "release"):
+        profile = STRESS.profile_config(name)
+        burst = profile.producer_count * profile.frames_per_producer
+        required = STRESS.saturation_receive_buffer_bytes(profile.producer_count, profile.frames_per_producer)
+        assert required >= burst * STRESS.SATURATION_RECEIVE_BYTES_PER_FRAME
+        assert required >= STRESS.MIN_SATURATION_RECEIVE_BUFFER_BYTES
+    assert STRESS.saturation_receive_buffer_bytes(4, 250) == 1000 * STRESS.SATURATION_RECEIVE_BYTES_PER_FRAME
+    oversized = STRESS.saturation_receive_buffer_bytes(STRESS.MAX_PRODUCERS, STRESS.MAX_FRAMES_PER_PRODUCER)
+    assert oversized == STRESS.MAX_SATURATION_RECEIVE_BUFFER_BYTES
+
+
+def test_saturation_receiver_provisioning_requires_a_forced_or_sufficient_buffer() -> None:
+    required = STRESS.saturation_receive_buffer_bytes(4, 250)
+    forced = _FakeReceiveSocket(force_allowed=True, rmem_max=212992)
+    details = STRESS.provision_saturation_receiver(forced, 4, 250)
+    assert details == {
+        "receive_buffer_required_bytes": required,
+        "receive_buffer_bytes": required * 2,
+        "receive_buffer_forced": True,
+    }
+    assert forced.calls[0][1] == STRESS.SO_RCVBUFFORCE
+
+    fallback = _FakeReceiveSocket(force_allowed=False, rmem_max=2 * 1024 * 1024)
+    details = STRESS.provision_saturation_receiver(fallback, 4, 250)
+    assert details["receive_buffer_forced"] is False
+    assert details["receive_buffer_bytes"] >= required
+
+    starved = _FakeReceiveSocket(force_allowed=False, rmem_max=212992)
+    with pytest.raises(AssertionError, match="CAP_NET_ADMIN"):
+        STRESS.provision_saturation_receiver(starved, 4, 250)
+
+
+def test_read_socket_drops_reports_receiver_queue_overrun() -> None:
+    receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        receiver.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        receiver.bind(("127.0.0.1", 0))
+        assert STRESS.read_socket_drops(receiver) == 0
+        address = receiver.getsockname()
+        payload = b"x" * 512
+        for _ in range(500):
+            sender.sendto(payload, address)
+        assert (STRESS.read_socket_drops(receiver) or 0) > 0
+    finally:
+        receiver.close()
+        sender.close()
+
+
+def test_stress_report_rejects_unprovisioned_or_dropping_saturation_receiver() -> None:
+    report = _stress_report()
+    stages = report["stages"]
+    assert isinstance(stages, list)
+    saturation = next(stage for stage in stages if stage["name"] == "multi_producer_saturation")
+    saturation["details"]["receive_buffer_bytes"] = saturation["details"]["receive_buffer_required_bytes"] - 1
+    with pytest.raises(ValueError, match="below the required burst envelope"):
+        STRESS.validate_stress_report(report)
+
+    report = _stress_report()
+    stages = report["stages"]
+    assert isinstance(stages, list)
+    saturation = next(stage for stage in stages if stage["name"] == "multi_producer_saturation")
+    saturation["details"]["receiver_drops"] = 1
+    with pytest.raises(ValueError, match="receiver socket drops"):
+        STRESS.validate_stress_report(report)
+
+    report = _stress_report()
+    stages = report["stages"]
+    assert isinstance(stages, list)
+    saturation = next(stage for stage in stages if stage["name"] == "multi_producer_saturation")
+    saturation["details"]["driver_rx_dropped"] = 1
+    with pytest.raises(ValueError, match="driver receive drops"):
+        STRESS.validate_stress_report(report)
 
 
 def test_stress_report_rejects_saturation_delivery_anomaly() -> None:
