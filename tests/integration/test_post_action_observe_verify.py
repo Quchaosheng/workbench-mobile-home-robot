@@ -32,6 +32,11 @@ from workbench_agent_runtime.post_action import (
     ObservationSample,
     PostActionLoop,
 )
+from workbench_agent_runtime.viewpoint_retry import (
+    ViewpointChange,
+    ViewpointMoveResult,
+    ViewpointPose,
+)
 from workbench_contracts import (
     ActionOutcome,
     ActionResult,
@@ -140,7 +145,7 @@ class RealWorldModelVerifier:
     that mapping is caller knowledge. Everything after it is the real World Model.
     """
 
-    def __init__(self, locations: dict[str, str]) -> None:
+    def __init__(self, locations: dict[str, str | None]) -> None:
         self._locations = locations
         self._last_events: list[WorldEvent] = []
         self.calls: list[str] = []
@@ -151,6 +156,22 @@ class RealWorldModelVerifier:
             if item.observation_id not in self._locations:
                 raise KeyError(f"no location configured for {item.observation_id}")
             location = self._locations[item.observation_id]
+            if location is None:
+                # The entity was out of view in this frame; only the endpoint was
+                # seen. The World Model sees no location for the target and
+                # verification reports TARGET_NOT_OBSERVED rather than refuting.
+                events.append(
+                    self._event(
+                        run_id,
+                        len(events),
+                        entity_id="tray",
+                        entity_type="tray",
+                        location="on:table",
+                        confidence=item.confidence,
+                        item=item,
+                    )
+                )
+                continue
             events.append(
                 self._event(
                     run_id,
@@ -245,7 +266,12 @@ class RealWorldModelVerifier:
         )
 
 
-def build_loop(*, observer: ScriptedObserver, verifier: RealWorldModelVerifier) -> PostActionLoop:
+def build_loop(
+    *,
+    observer: ScriptedObserver,
+    verifier: RealWorldModelVerifier,
+    viewpoint_controller: object | None = None,
+) -> PostActionLoop:
     return PostActionLoop(
         controller=ExecutionController(
             policy_validator=PolicyValidator(policy_config=POLICY_CONFIG),
@@ -253,6 +279,7 @@ def build_loop(*, observer: ScriptedObserver, verifier: RealWorldModelVerifier) 
         ),
         observer=observer,
         verifier=verifier,
+        viewpoint_controller=viewpoint_controller,  # type: ignore[arg-type]
     )
 
 
@@ -343,3 +370,74 @@ def test_a_real_reducer_failure_becomes_a_verifier_failure_not_a_refutation() ->
     assert report.may_advance is False
     assert report.steps[0].reason_code is GateReasonCode.VERIFIER_FAILED
     assert report.steps[0].outcome is GateOutcome.INSUFFICIENT_EVIDENCE
+
+
+class NeckController:
+    """Injected motion-port fake for issue #549: neck only, measured pose reported."""
+
+    def __init__(self) -> None:
+        self.pose = ViewpointPose()
+        self.move_calls: list[ViewpointChange] = []
+
+    def current_pose(self) -> ViewpointPose:
+        return self.pose
+
+    def permitted_changes(self) -> frozenset[ViewpointChange]:
+        return frozenset({ViewpointChange.NECK_PAN_LEFT, ViewpointChange.NECK_PAN_RIGHT})
+
+    def move(self, change: ViewpointChange) -> ViewpointMoveResult:
+        self.move_calls.append(change)
+        assert change in {ViewpointChange.NECK_PAN_LEFT, ViewpointChange.NECK_PAN_RIGHT}
+        delta = -15.0 if change is ViewpointChange.NECK_PAN_LEFT else 15.0
+        self.pose = ViewpointPose(
+            neck_pan_deg=self.pose.neck_pan_deg + delta,
+            neck_tilt_deg=self.pose.neck_tilt_deg,
+            base_x_m=self.pose.base_x_m,
+        )
+        return ViewpointMoveResult.moved_to(self.pose, f"neck moved by {change.value}")
+
+
+class ViewpointAwareObserver:
+    """Returns a frame that only sees the target after the neck has moved."""
+
+    def __init__(self, controller: NeckController) -> None:
+        self._controller = controller
+        self.requests: list[str] = []
+
+    def observe(self, *, run_id, action_id, entity_id, not_before):
+        self.requests.append(action_id)
+        if self._controller.pose.neck_pan_deg < 0:
+            return ObservationAttempt.observed(ObservationSample(action_id, observation("obs-near")))
+        return ObservationAttempt.observed(ObservationSample(action_id, observation("obs-far")))
+
+
+def test_insufficient_evidence_changes_viewpoint_and_confirms_on_the_second_attempt() -> None:
+    """The real World Model returns insufficient evidence, the retry moves once,
+    and the next observation confirms against the real reducer/verifier."""
+    controller = NeckController()
+    observer = ViewpointAwareObserver(controller)
+    verifier = RealWorldModelVerifier({"obs-far": None, "obs-near": "in:tray"})
+    loop = build_loop(observer=observer, verifier=verifier, viewpoint_controller=controller)
+
+    report = loop.run(grasp_graph(), run_id=RUN_ID)
+
+    assert report.may_advance is True
+    step = report.steps[0]
+    assert step.outcome is GateOutcome.CONFIRMED
+    assert step.verification is not None and step.verification.status.value == "confirmed"
+    assert [item.observation_id for item in step.observations] == ["obs-far", "obs-near"]
+    assert verifier.calls == ["reduce", "verify", "reduce", "verify"]
+    assert controller.move_calls == [ViewpointChange.NECK_PAN_LEFT]
+    assert len(step.viewpoint_changes) == 1
+    record = step.viewpoint_changes[0]
+    assert record.reason_code == "target_not_observed"
+    assert record.change is ViewpointChange.NECK_PAN_LEFT
+    assert record.before_observation_id == "obs-far"
+    assert record.after_observation_id == "obs-near"
+    assert record.moved is True
+    assert record.measured_delta is not None
+    assert record.measured_delta.as_dict() == {
+        "neck_pan_deg": -15.0,
+        "neck_tilt_deg": 0.0,
+        "base_x_m": 0.0,
+    }

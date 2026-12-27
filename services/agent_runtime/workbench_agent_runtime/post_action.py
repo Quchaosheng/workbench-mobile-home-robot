@@ -31,7 +31,7 @@ prevent.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
@@ -52,6 +52,19 @@ from .execution_controller import (
     ExecutionState,
     StepExecutionRecord,
     StopRequestStatus,
+)
+from .viewpoint_retry import (
+    MAX_VIEWPOINT_CHANGES_PER_RUN,
+    MAX_VIEWPOINT_CHANGES_PER_STEP,
+    VIEWPOINT_RETRY_VERSION,
+    ViewpointAttemptRecord,
+    ViewpointChange,
+    ViewpointController,
+    ViewpointError,
+    ViewpointMoveResult,
+    ViewpointPose,
+    candidates_for_reason,
+    select_viewpoint_change,
 )
 
 POST_ACTION_LOOP_VERSION = "post-action-verify-v1"
@@ -212,9 +225,17 @@ class PostActionVerifier(Protocol):
 
 @dataclass(frozen=True)
 class PostActionPolicy:
-    """Explicit bounded retry/stop policy for insufficient evidence."""
+    """Explicit bounded retry/stop policy for insufficient evidence.
+
+    ``max_viewpoint_changes_per_step`` and ``max_viewpoint_changes_per_run`` are
+    separate finite budgets (issue #549): exhausting either stops the retry with
+    the existing ``observation budget exhausted`` outcome instead of repeating
+    the same view or sweeping the neck/base without bound.
+    """
 
     max_observation_attempts: int = 2
+    max_viewpoint_changes_per_step: int = 1
+    max_viewpoint_changes_per_run: int = 2
 
     def __post_init__(self) -> None:
         value = self.max_observation_attempts
@@ -222,6 +243,15 @@ class PostActionPolicy:
             raise PostActionError("max_observation_attempts must be an integer")
         if not 1 <= value <= MAX_OBSERVATION_ATTEMPTS:
             raise PostActionError(f"max_observation_attempts must be between 1 and {MAX_OBSERVATION_ATTEMPTS}")
+        for field_name, limit in (
+            ("max_viewpoint_changes_per_step", MAX_VIEWPOINT_CHANGES_PER_STEP),
+            ("max_viewpoint_changes_per_run", MAX_VIEWPOINT_CHANGES_PER_RUN),
+        ):
+            budget = getattr(self, field_name)
+            if isinstance(budget, bool) or not isinstance(budget, int):
+                raise PostActionError(f"{field_name} must be an integer")
+            if not 0 <= budget <= limit:
+                raise PostActionError(f"{field_name} must be between 0 and {limit}")
 
 
 @dataclass(frozen=True)
@@ -237,11 +267,17 @@ class StepGateReport:
     observations: tuple[Observation, ...] = ()
     verification: VerificationResult | None = None
     attempts: int = 0
+    viewpoint_changes: tuple[ViewpointAttemptRecord, ...] = ()
     details: tuple[str, ...] = ()
 
     @property
     def confirmed(self) -> bool:
         return self.outcome is GateOutcome.CONFIRMED
+
+    @property
+    def viewpoint_changes_attempted(self) -> int:
+        """How many enumerated viewpoint changes this step spent."""
+        return len(self.viewpoint_changes)
 
     @property
     def allows_dependents(self) -> bool:
@@ -310,6 +346,7 @@ class PostActionLoop:
         observer: ObservationPort,
         verifier: PostActionVerifier,
         policy: PostActionPolicy | None = None,
+        viewpoint_controller: ViewpointController | None = None,
     ) -> None:
         if not isinstance(controller, ExecutionController):
             raise PostActionError("controller must be an ExecutionController")
@@ -317,6 +354,8 @@ class PostActionLoop:
             raise PostActionError("observer must implement ObservationPort")
         if not isinstance(verifier, PostActionVerifier):
             raise PostActionError("verifier must implement PostActionVerifier")
+        if viewpoint_controller is not None and not isinstance(viewpoint_controller, ViewpointController):
+            raise PostActionError("viewpoint_controller must implement ViewpointController")
         resolved_policy = policy if policy is not None else PostActionPolicy()
         if not isinstance(resolved_policy, PostActionPolicy):
             raise PostActionError("policy must be a PostActionPolicy")
@@ -324,6 +363,8 @@ class PostActionLoop:
         self._observer = observer
         self._verifier = verifier
         self._policy = resolved_policy
+        self._viewpoint_controller = viewpoint_controller
+        self._viewpoint_changes_used = 0
         self._gate_concluded: set[str] = set()
         self._cancelled = False
         self._cancel_reason: str = ""
@@ -358,6 +399,8 @@ class PostActionLoop:
             raise PostActionError("graph must be a TaskGraph")
         if not isinstance(run_id, str) or not run_id.strip():
             raise PostActionError("run_id must be a non-empty string")
+        # Per-run viewpoint budget starts fresh for each run this loop gates.
+        self._viewpoint_changes_used = 0
 
         reports: list[StepGateReport] = []
         confirmed_step_ids: set[str] = set()
@@ -552,6 +595,31 @@ class PostActionLoop:
         accepted: list[Observation] = []
         attempts = 0
         failure: tuple[GateReasonCode, str] | None = None
+        viewpoint_records: list[ViewpointAttemptRecord] = []
+        tried_changes: set[ViewpointChange] = set()
+        step_viewpoint_used = 0
+        pending_record: int | None = None
+
+        def report(
+            outcome: GateOutcome,
+            reason: GateReasonCode,
+            *,
+            verification: VerificationResult | None = None,
+            details: tuple[str, ...] = (),
+        ) -> StepGateReport:
+            return StepGateReport(
+                step_id=step.step_id,
+                action_id=step.action.action_id,
+                action_type=step.action.action_type,
+                outcome=outcome,
+                reason_code=reason,
+                execution=execution,
+                observations=tuple(accepted),
+                verification=verification,
+                attempts=attempts,
+                viewpoint_changes=tuple(viewpoint_records),
+                details=details,
+            )
 
         while attempts < self._policy.max_observation_attempts:
             attempts += 1
@@ -563,94 +631,176 @@ class PostActionLoop:
             )
             if attempt.outcome is ObservationAttemptOutcome.MISSING:
                 failure = (GateReasonCode.OBSERVATION_MISSING, attempt.detail)
+                pending_record = None
                 continue
             if attempt.outcome is ObservationAttemptOutcome.TIMEOUT:
                 failure = (GateReasonCode.OBSERVATION_TIMEOUT, attempt.detail)
+                pending_record = None
                 continue
             if attempt.outcome is ObservationAttemptOutcome.PERCEPTION_FAILURE:
                 failure = (GateReasonCode.PERCEPTION_FAILURE, attempt.detail)
+                pending_record = None
                 continue
 
             sample = attempt.sample
             if sample is None:  # pragma: no cover - constructor guarantees a sample
                 failure = (GateReasonCode.OBSERVATION_MISSING, "attempt carried no sample")
+                pending_record = None
                 continue
             defect = self._correlation_defect(step, sample, run_id=run_id, not_before=not_before)
             if defect is not None:
                 # A mis-correlated observation is a defect, not a transient miss:
                 # retrying could not make it belong to this action.
-                return StepGateReport(
-                    step_id=step.step_id,
-                    action_id=step.action.action_id,
-                    action_type=step.action.action_type,
-                    outcome=GateOutcome.INSUFFICIENT_EVIDENCE,
-                    reason_code=defect[0],
-                    execution=execution,
-                    observations=tuple(accepted),
-                    attempts=attempts,
-                    details=(defect[1],),
-                )
+                return report(GateOutcome.INSUFFICIENT_EVIDENCE, defect[0], details=(defect[1],))
 
             accepted.append(sample.observation)
             failure = None
+            if pending_record is not None:
+                # Link the observation that answered a viewpoint change to its record.
+                pending = viewpoint_records[pending_record]
+                viewpoint_records[pending_record] = replace(
+                    pending, after_observation_id=sample.observation.observation_id
+                )
+                pending_record = None
             verification, verifier_error = self._verify(accepted, run_id=run_id, step=step)
             if verifier_error is not None:
                 # A verifier failure is deterministic, not a transient miss:
                 # re-observing cannot fix it, and reporting it as
                 # "insufficient evidence" would hide a broken verifier.
-                return StepGateReport(
-                    step_id=step.step_id,
-                    action_id=step.action.action_id,
-                    action_type=step.action.action_type,
-                    outcome=GateOutcome.INSUFFICIENT_EVIDENCE,
-                    reason_code=GateReasonCode.VERIFIER_FAILED,
-                    execution=execution,
-                    observations=tuple(accepted),
-                    attempts=attempts,
-                    details=(verifier_error,),
+                return report(
+                    GateOutcome.INSUFFICIENT_EVIDENCE, GateReasonCode.VERIFIER_FAILED, details=(verifier_error,)
                 )
             if verification is None:  # pragma: no cover - verifier_error narrows this
-                return StepGateReport(
-                    step_id=step.step_id,
-                    action_id=step.action.action_id,
-                    action_type=step.action.action_type,
-                    outcome=GateOutcome.INSUFFICIENT_EVIDENCE,
-                    reason_code=GateReasonCode.VERIFIER_FAILED,
-                    execution=execution,
-                    observations=tuple(accepted),
-                    attempts=attempts,
+                return report(
+                    GateOutcome.INSUFFICIENT_EVIDENCE,
+                    GateReasonCode.VERIFIER_FAILED,
                     details=("verifier returned no result",),
                 )
 
             if verification.status is VerificationStatus.CONFIRMED:
-                return StepGateReport(
-                    step_id=step.step_id,
-                    action_id=step.action.action_id,
-                    action_type=step.action.action_type,
-                    outcome=GateOutcome.CONFIRMED,
-                    reason_code=GateReasonCode.POST_ACTION_CONFIRMED,
-                    execution=execution,
-                    observations=tuple(accepted),
+                return report(
+                    GateOutcome.CONFIRMED,
+                    GateReasonCode.POST_ACTION_CONFIRMED,
                     verification=verification,
-                    attempts=attempts,
                 )
             if verification.status is VerificationStatus.REFUTED:
-                return StepGateReport(
-                    step_id=step.step_id,
-                    action_id=step.action.action_id,
-                    action_type=step.action.action_type,
-                    outcome=GateOutcome.REFUTED,
-                    reason_code=GateReasonCode.VERIFICATION_REFUTED,
-                    execution=execution,
-                    observations=tuple(accepted),
+                return report(
+                    GateOutcome.REFUTED,
+                    GateReasonCode.VERIFICATION_REFUTED,
                     verification=verification,
-                    attempts=attempts,
                 )
             # insufficient_evidence: re-observe while the bounded budget allows.
             failure = (
                 GateReasonCode.VERIFICATION_INSUFFICIENT,
                 f"verification returned {verification.reason}",
             )
+            if self._viewpoint_controller is None:
+                # Rollback path: no motion port injected, so the retry behaves as
+                # it did before issue #549 (same-view re-observation within budget).
+                continue
+            try:
+                recoverable = bool(candidates_for_reason(verification.reason))
+            except ViewpointError:
+                recoverable = False
+            if not recoverable:
+                # The reason names no gap a camera move can close; do not move.
+                continue
+            if attempts >= self._policy.max_observation_attempts:
+                # No observation attempt remains for a changed view; keep the
+                # verification outcome rather than claiming a motion was needed.
+                break
+            if (
+                step_viewpoint_used >= self._policy.max_viewpoint_changes_per_step
+                or self._viewpoint_changes_used >= self._policy.max_viewpoint_changes_per_run
+            ):
+                failure = (GateReasonCode.VERIFICATION_INSUFFICIENT, "observation budget exhausted")
+                break
+
+            controller = self._viewpoint_controller
+            try:
+                permitted = controller.permitted_changes()
+                before_pose = controller.current_pose()
+            except Exception as error:  # noqa: BLE001 - injected motion port must fail closed
+                failure = (
+                    GateReasonCode.VERIFICATION_INSUFFICIENT,
+                    f"viewpoint controller failed before moving: {type(error).__name__}",
+                )
+                break
+            if not isinstance(before_pose, ViewpointPose):
+                failure = (
+                    GateReasonCode.VERIFICATION_INSUFFICIENT,
+                    f"viewpoint controller returned {type(before_pose).__name__} instead of ViewpointPose",
+                )
+                break
+            if not isinstance(permitted, frozenset):
+                failure = (
+                    GateReasonCode.VERIFICATION_INSUFFICIENT,
+                    f"viewpoint controller returned {type(permitted).__name__} instead of a frozenset of changes",
+                )
+                break
+            try:
+                choice = select_viewpoint_change(
+                    verification.reason,
+                    permitted=permitted,
+                    tried=tried_changes,
+                )
+            except ViewpointError as error:
+                failure = (GateReasonCode.VERIFICATION_INSUFFICIENT, f"viewpoint permissions invalid: {error}")
+                break
+            if choice is None:
+                # No permitted, untried enumerated change remains for this gap.
+                failure = (GateReasonCode.VERIFICATION_INSUFFICIENT, "observation budget exhausted")
+                break
+
+            step_viewpoint_used += 1
+            self._viewpoint_changes_used += 1
+            tried_changes.add(choice)
+            before_observation_id = accepted[-1].observation_id if accepted else None
+            moved = False
+            after_pose: ViewpointPose | None = None
+            measured_delta = None
+            detail = ""
+            move_result: object = None
+            try:
+                move_result = controller.move(choice)
+            except Exception as error:  # noqa: BLE001 - a raising motion port is recorded, not trusted
+                detail = f"viewpoint move raised {type(error).__name__}"
+            if isinstance(move_result, ViewpointMoveResult):
+                if move_result.moved and isinstance(move_result.after_pose, ViewpointPose):
+                    moved = True
+                    after_pose = move_result.after_pose
+                    measured_delta = after_pose.delta_from(before_pose)
+                    detail = move_result.detail
+                elif move_result.moved:
+                    detail = "viewpoint move reported success without a valid after_pose"
+                else:
+                    detail = move_result.detail or "viewpoint move refused"
+            elif move_result is not None:
+                detail = f"viewpoint controller returned {type(move_result).__name__} instead of ViewpointMoveResult"
+            viewpoint_records.append(
+                ViewpointAttemptRecord(
+                    version=VIEWPOINT_RETRY_VERSION,
+                    attempt_index=attempts,
+                    reason_code=verification.reason,
+                    change=choice,
+                    before_pose=before_pose,
+                    after_pose=after_pose,
+                    measured_delta=measured_delta,
+                    before_observation_id=before_observation_id,
+                    after_observation_id=None,
+                    moved=moved,
+                    detail=detail,
+                )
+            )
+            if not moved:
+                # The move did not happen; stop rather than pretend a new view exists
+                # or repeat the same uninformative response forever.
+                failure = (
+                    GateReasonCode.VERIFICATION_INSUFFICIENT,
+                    detail or "viewpoint move did not occur",
+                )
+                break
+            pending_record = len(viewpoint_records) - 1
 
         reason, detail = (
             failure
@@ -660,15 +810,9 @@ class PostActionLoop:
                 "observation budget exhausted",
             )
         )
-        return StepGateReport(
-            step_id=step.step_id,
-            action_id=step.action.action_id,
-            action_type=step.action.action_type,
-            outcome=GateOutcome.INSUFFICIENT_EVIDENCE,
-            reason_code=reason,
-            execution=execution,
-            observations=tuple(accepted),
-            attempts=attempts,
+        return report(
+            GateOutcome.INSUFFICIENT_EVIDENCE,
+            reason,
             details=(detail,) if detail else (),
         )
 
@@ -792,11 +936,18 @@ def build_post_action_loop(
     verifier: PostActionVerifier,
     policy: PostActionPolicy | None = None,
     clock: Callable[[], datetime] | None = None,
+    viewpoint_controller: ViewpointController | None = None,
 ) -> PostActionLoop:
     """Build a loop. ``clock`` is accepted so a caller can state its time source."""
     if clock is not None and not callable(clock):
         raise PostActionError("clock must be callable or None")
-    return PostActionLoop(controller=controller, observer=observer, verifier=verifier, policy=policy)
+    return PostActionLoop(
+        controller=controller,
+        observer=observer,
+        verifier=verifier,
+        policy=policy,
+        viewpoint_controller=viewpoint_controller,
+    )
 
 
 __all__ = [
