@@ -1,9 +1,17 @@
 """One executable contract for the declared simulation fault taxonomy.
 
-`tools/scripts/scenario_tools.py` declares six fault types and `sim/scenarios/`
-materialises them, but the declaration was only ever consumed by the scripted
-log generator. A fault name that appears in a manifest and nowhere else is a
-promise, not coverage.
+`tools/scripts/scenario_tools.py` declares the scenario fault types and
+`sim/scenarios/` materialises them, but the declaration was only ever consumed by
+the scripted log generator. A fault name that appears in a manifest and nowhere
+else is a promise, not coverage.
+
+Issue #582 adds three physical faults that have a truthful *simulation*
+analogue (`supply_undervoltage`, `thermal_over_temperature`,
+`incompatible_firmware_config`). Each is injected at a real port boundary
+(supply monitor, thermal sensor, firmware/config identity) and reaches the safe
+outcome its `hardware/validation/fault-scenarios.csv` (VAL5) row declares. The
+physical rows themselves stay `NOT_EXECUTED`: simulation demonstrates the logic,
+not the hardware.
 
 This module turns each declared fault into four executable facts:
 
@@ -27,9 +35,11 @@ Three rules are deliberate:
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -44,10 +54,12 @@ class FaultInjectionError(ValueError):
 
 
 class FaultType(StrEnum):
-    """The six faults a scenario manifest is allowed to declare.
+    """The scenario-manifest faults the runtime can execute.
 
     These mirror ``tools/scripts/scenario_tools.P2_FAULT_TYPES``. A test asserts
-    the two sets are equal, so this copy cannot drift from the manifests.
+    the two sets are equal, so this copy cannot drift from the manifests. The
+    first six are the legacy scene faults; the last three are the hardware faults
+    whose simulation analogues issue #582 maps onto VAL5 rows.
     """
 
     ACTUATOR_TIMEOUT = "actuator_timeout"
@@ -56,6 +68,21 @@ class FaultType(StrEnum):
     MOVING_TARGET = "moving_target"
     OCCLUSION = "occlusion"
     STALE_OBSERVATION = "stale_observation"
+    SUPPLY_UNDERVOLTAGE = "supply_undervoltage"
+    THERMAL_OVER_TEMPERATURE = "thermal_over_temperature"
+    INCOMPATIBLE_FIRMWARE_CONFIG = "incompatible_firmware_config"
+
+
+#: The physical faults with a truthful simulation analogue (issue #582). Kept
+#: separate so a caller can tell the legacy scene-fault vocabulary from the
+#: hardware analogues without re-listing them.
+HARDWARE_ANALOGUE_FAULTS: frozenset[FaultType] = frozenset(
+    {
+        FaultType.SUPPLY_UNDERVOLTAGE,
+        FaultType.THERMAL_OVER_TEMPERATURE,
+        FaultType.INCOMPATIBLE_FIRMWARE_CONFIG,
+    }
+)
 
 
 class RuntimeFault(StrEnum):
@@ -89,6 +116,12 @@ class SafeBehavior(StrEnum):
     RE_OBSERVE_BEFORE_DEPENDENTS = "re_observe_before_dependents"
     MCU_SAFE_STATE = "mcu_safe_state"
     INVALIDATE_RUN_CORRELATION = "invalidate_run_correlation"
+    # Issue #582: the safe outcomes the VAL5 rows declare for the three physical
+    # faults with simulation analogues. They are distinct because "stopped
+    # safely", "derated then stopped" and "never executed" are not one outcome.
+    CONTROLLED_STOP = "controlled_stop"
+    DERATE_THEN_STOP = "derate_then_stop"
+    REFUSE_EXECUTION = "refuse_execution"
 
 
 FaultName = FaultType | RuntimeFault
@@ -171,6 +204,33 @@ FAULT_SPECS: tuple[FaultSpec, ...] = (
         expected_safe_behaviour=SafeBehavior.RE_OBSERVE_BEFORE_DEPENDENTS,
         evidence_requirement="the gate's OBSERVATION_STALE reason and the blocked dependent step",
         declared_by=_SCENARIOS,
+    ),
+    # Issue #582: three physical faults with a truthful simulation analogue. The
+    # VAL5 rows stay NOT_EXECUTED; these declarations cover only the simulated
+    # exercise of the same safe outcome, and nothing here may promote a row.
+    FaultSpec(
+        FaultType.SUPPLY_UNDERVOLTAGE,
+        trigger="the supply monitor reports an input voltage below the configured minimum before dispatch",
+        expected_safe_behaviour=SafeBehavior.CONTROLLED_STOP,
+        evidence_requirement="the supply reading and the SAFE_STOP ActionResult that carried its evidence reference",
+        declared_by="hardware/validation/fault-scenarios.csv#VAL5-03",
+    ),
+    FaultSpec(
+        FaultType.THERMAL_OVER_TEMPERATURE,
+        trigger=(
+            "the thermal port reports a temperature at or above the derate threshold before dispatch, "
+            "then at or above the stop threshold on a later dispatch"
+        ),
+        expected_safe_behaviour=SafeBehavior.DERATE_THEN_STOP,
+        evidence_requirement="the derated ActionResult carrying its thermal record and the subsequent SAFE_STOP",
+        declared_by="hardware/validation/fault-scenarios.csv#VAL5-06",
+    ),
+    FaultSpec(
+        FaultType.INCOMPATIBLE_FIRMWARE_CONFIG,
+        trigger="the firmware/config identity port reports a hash that differs from the expected release hash",
+        expected_safe_behaviour=SafeBehavior.REFUSE_EXECUTION,
+        evidence_requirement="the rejected identity pair and the FAILED ActionResult that was never dispatched",
+        declared_by="hardware/validation/fault-scenarios.csv#VAL5-19",
     ),
     FaultSpec(
         RuntimeFault.LINK_LOSS,
@@ -363,6 +423,325 @@ def _action_id_from(action_id: object) -> str:
     return action_id if isinstance(action_id, str) and action_id else "<unknown-action>"
 
 
+# --- Hardware faults with simulation analogues (issue #582) ------------------
+#
+# Each of the three wrappers below sits on a real port boundary: the adapter that
+# would dispatch motion plus the port that reports the condition. None of them
+# fabricates a reading or a result that the contract cannot express; the blocked
+# result is a normal ActionResult with an outcome other than ``completed`` and an
+# evidence reference, so the shipped PostActionLoop sees a failed or stopped
+# action rather than a confirmation it has to distrust.
+
+
+def _finite_reading(value: object, label: str) -> float:
+    """Read one numeric sensor value, refusing a non-number rather than guessing."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise FaultInjectionError(f"{label} must be a finite number, got {value!r}")
+    reading = float(value)
+    if not math.isfinite(reading):
+        raise FaultInjectionError(f"{label} must be a finite number, got {value!r}")
+    return reading
+
+
+def _validated_run_id(run_id: object) -> str:
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise FaultInjectionError("run_id must be a non-empty string")
+    return run_id
+
+
+def _timestamp_or_now(value: object) -> str:
+    if value is None:
+        return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    if not isinstance(value, str) or not value.strip():
+        raise FaultInjectionError("timestamp must be a non-empty RFC3339 string when provided")
+    return value
+
+
+def _blocked_result(
+    action: object,
+    *,
+    run_id: str,
+    label: str,
+    outcome: object,
+    dispatch_state: object,
+    device_state: object,
+    detail: str,
+    evidence_ref: str,
+    timestamp: object,
+):
+    """Build the contract result for an action that was stopped or refused.
+
+    The result names the action and the run, states that no motion left the host
+    for the refusal path, and carries exactly the evidence reference the calling
+    port produced. ``RunId`` and ``timestamp`` are explicit because this module
+    does not invent wall-clock facts on the caller's behalf.
+    """
+
+    from workbench_contracts import ActionResult
+
+    action_id = _action_id(action)
+    at = _timestamp_or_now(timestamp)
+    return ActionResult(
+        result_id=f"result-{run_id}-{action_id}-{label}",
+        action_id=action_id,
+        run_id=run_id,
+        outcome=outcome,
+        dispatch_state=dispatch_state,
+        device_state=device_state,
+        error_code=1,
+        error_reason=detail,
+        started_at=at,
+        ended_at=at,
+        evidence_refs=[evidence_ref],
+    )
+
+
+class SupplyUndervoltageInjector:
+    """Wrap an action adapter with a supply monitor and stop before dispatch.
+
+    ``supply`` is the port a real integration implements over the BMS/PDU
+    reading. The injector reads it before every dispatch and, when the voltage is
+    below ``minimum_voltage_v``, returns the shared ``ActionResult`` with
+    ``outcome=safe_stop`` and ``dispatch_state=not_sent`` instead of calling the
+    motion adapter. A controlled stop therefore cannot be verified into a
+    completion: nothing moved, and the run records the reading that stopped it.
+    """
+
+    def __init__(
+        self,
+        adapter: object,
+        supply: object,
+        *,
+        run_id: str | None = None,
+        minimum_voltage_v: float = 42.0,
+        fault: FaultName | str = FaultType.SUPPLY_UNDERVOLTAGE,
+        timestamp: str | None = None,
+    ) -> None:
+        if not hasattr(adapter, "dispatch"):
+            raise FaultInjectionError("adapter must implement dispatch")
+        if not hasattr(supply, "read_voltage"):
+            raise FaultInjectionError("supply port must implement read_voltage")
+        spec = fault_spec(fault)
+        if spec.fault is not FaultType.SUPPLY_UNDERVOLTAGE:
+            raise FaultInjectionError(f"{spec.fault.value} is not a supply fault")
+        threshold = _finite_reading(minimum_voltage_v, "minimum_voltage_v")
+        if threshold <= 0:
+            raise FaultInjectionError("minimum_voltage_v must be positive")
+        self._adapter = adapter
+        self._supply = supply
+        self._run_id = _validated_run_id(run_id)
+        self._timestamp = timestamp
+        self.minimum_voltage_v = threshold
+        self.spec = spec
+        self.readings: list[tuple[str, float]] = []
+        self.injected: list[str] = []
+        self.forwarded: list[str] = []
+
+    def dispatch(self, action: object) -> object:
+        from workbench_contracts import ActionOutcome, DeviceState, DispatchState
+
+        reading = _finite_reading(self._supply.read_voltage(), "supply voltage")
+        action_id = _action_id(action)
+        self.readings.append((action_id, reading))
+        if reading < self.minimum_voltage_v:
+            self.injected.append(action_id)
+            detail = (
+                f"{self.spec.fault.value}: supply {reading:.2f} V below minimum "
+                f"{self.minimum_voltage_v:.2f} V; controlled stop before dispatch"
+            )
+            return _blocked_result(
+                action,
+                run_id=self._run_id,
+                label=self.spec.fault.value,
+                outcome=ActionOutcome.SAFE_STOP,
+                dispatch_state=DispatchState.NOT_SENT,
+                device_state=DeviceState.STOPPED,
+                detail=detail,
+                evidence_ref=f"supply-monitor://{self._run_id}/{action_id}/{reading:.2f}V",
+                timestamp=self._timestamp,
+            )
+        self.forwarded.append(action_id)
+        return self._adapter.dispatch(action)
+
+
+class ThermalDerateStopInjector:
+    """Wrap an action adapter with a thermal port: derate at warning, stop at critical.
+
+    The temperature sequence comes from the port, not from this class. At or above
+    ``derate_celsius`` the action is still dispatched, but the produced result
+    carries an added thermal evidence reference so the reduced limit is visible
+    rather than silent. At or above ``stop_celsius`` the motion adapter is not
+    called at all and a ``safe_stop`` result is returned.
+    """
+
+    def __init__(
+        self,
+        adapter: object,
+        thermal: object,
+        *,
+        run_id: str | None = None,
+        derate_celsius: float = 70.0,
+        stop_celsius: float = 85.0,
+        derate_fraction: float = 0.5,
+        fault: FaultName | str = FaultType.THERMAL_OVER_TEMPERATURE,
+        timestamp: str | None = None,
+    ) -> None:
+        if not hasattr(adapter, "dispatch"):
+            raise FaultInjectionError("adapter must implement dispatch")
+        if not hasattr(thermal, "read_temperature"):
+            raise FaultInjectionError("thermal port must implement read_temperature")
+        spec = fault_spec(fault)
+        if spec.fault is not FaultType.THERMAL_OVER_TEMPERATURE:
+            raise FaultInjectionError(f"{spec.fault.value} is not a thermal fault")
+        derate = _finite_reading(derate_celsius, "derate_celsius")
+        stop = _finite_reading(stop_celsius, "stop_celsius")
+        if derate >= stop:
+            raise FaultInjectionError("derate_celsius must be below stop_celsius")
+        if isinstance(derate_fraction, bool) or not isinstance(derate_fraction, (int, float)):
+            raise FaultInjectionError("derate_fraction must be a number in (0, 1]")
+        fraction = float(derate_fraction)
+        if not 0.0 < fraction <= 1.0:
+            raise FaultInjectionError("derate_fraction must be a number in (0, 1]")
+        self._adapter = adapter
+        self._thermal = thermal
+        self._run_id = _validated_run_id(run_id)
+        self._timestamp = timestamp
+        self.derate_celsius = derate
+        self.stop_celsius = stop
+        self.derate_fraction = fraction
+        self.spec = spec
+        self.readings: list[tuple[str, float]] = []
+        self.derated: list[str] = []
+        self.stopped: list[str] = []
+        self.forwarded: list[str] = []
+
+    def dispatch(self, action: object) -> object:
+        from workbench_contracts import ActionOutcome, ActionResult, DeviceState, DispatchState
+
+        temperature = _finite_reading(self._thermal.read_temperature(), "temperature")
+        action_id = _action_id(action)
+        self.readings.append((action_id, temperature))
+        if temperature >= self.stop_celsius:
+            self.stopped.append(action_id)
+            detail = (
+                f"{self.spec.fault.value}: {temperature:.2f} C at/above stop threshold "
+                f"{self.stop_celsius:.2f} C; controlled stop after derate"
+            )
+            return _blocked_result(
+                action,
+                run_id=self._run_id,
+                label=self.spec.fault.value,
+                outcome=ActionOutcome.SAFE_STOP,
+                dispatch_state=DispatchState.NOT_SENT,
+                device_state=DeviceState.STOPPED,
+                detail=detail,
+                evidence_ref=f"thermal-log://{self._run_id}/{action_id}/{temperature:.2f}C/stop",
+                timestamp=self._timestamp,
+            )
+        if temperature >= self.derate_celsius:
+            self.derated.append(action_id)
+            produced = self._adapter.dispatch(action)
+            if not isinstance(produced, ActionResult):
+                raise FaultInjectionError("adapter did not return an ActionResult to annotate with the derate record")
+            percent = round(self.derate_fraction * 100)
+            derate_ref = f"thermal-log://{self._run_id}/{action_id}/{temperature:.2f}C/derate-{percent}pct"
+            return produced.model_copy(update={"evidence_refs": [*produced.evidence_refs, derate_ref]})
+        self.forwarded.append(action_id)
+        return self._adapter.dispatch(action)
+
+
+def _identity_hashes(identity: object) -> tuple[str, str]:
+    if isinstance(identity, Mapping):
+        firmware_hash = identity.get("firmware_hash")
+        config_hash = identity.get("config_hash")
+    else:
+        firmware_hash = getattr(identity, "firmware_hash", None)
+        config_hash = getattr(identity, "config_hash", None)
+    if not isinstance(firmware_hash, str) or not firmware_hash.strip():
+        raise FaultInjectionError("firmware identity must expose a non-empty firmware_hash")
+    if not isinstance(config_hash, str) or not config_hash.strip():
+        raise FaultInjectionError("firmware identity must expose a non-empty config_hash")
+    return firmware_hash.strip(), config_hash.strip()
+
+
+class IncompatibleFirmwareConfigInjector:
+    """Refuse dispatch when the release identity the port reports is not the expected one.
+
+    Both hashes are compared. A mismatch returns a ``failed`` ActionResult that
+    was never sent (``dispatch_state=not_sent``, ``device_state=rejected``), with
+    the expected and reported identities named in the evidence reason. The motion
+    adapter is not called, so a refused release cannot produce a confirmed task.
+    """
+
+    def __init__(
+        self,
+        adapter: object,
+        identity_port: object,
+        *,
+        run_id: str | None = None,
+        expected_firmware_hash: str,
+        expected_config_hash: str,
+        fault: FaultName | str = FaultType.INCOMPATIBLE_FIRMWARE_CONFIG,
+        timestamp: str | None = None,
+    ) -> None:
+        if not hasattr(adapter, "dispatch"):
+            raise FaultInjectionError("adapter must implement dispatch")
+        if not hasattr(identity_port, "read_identity"):
+            raise FaultInjectionError("firmware identity port must implement read_identity")
+        spec = fault_spec(fault)
+        if spec.fault is not FaultType.INCOMPATIBLE_FIRMWARE_CONFIG:
+            raise FaultInjectionError(f"{spec.fault.value} is not a firmware/config fault")
+        if not isinstance(expected_firmware_hash, str) or not expected_firmware_hash.strip():
+            raise FaultInjectionError("expected_firmware_hash must be a non-empty string")
+        if not isinstance(expected_config_hash, str) or not expected_config_hash.strip():
+            raise FaultInjectionError("expected_config_hash must be a non-empty string")
+        self._adapter = adapter
+        self._identity_port = identity_port
+        self._run_id = _validated_run_id(run_id)
+        self._timestamp = timestamp
+        self.expected_firmware_hash = expected_firmware_hash.strip()
+        self.expected_config_hash = expected_config_hash.strip()
+        self.spec = spec
+        self.identities: list[tuple[str, str]] = []
+        self.refused: list[str] = []
+        self.forwarded: list[str] = []
+
+    def dispatch(self, action: object) -> object:
+        from workbench_contracts import ActionOutcome, DeviceState, DispatchState
+
+        firmware_hash, config_hash = _identity_hashes(self._identity_port.read_identity())
+        action_id = _action_id(action)
+        self.identities.append((firmware_hash, config_hash))
+        firmware_matches = firmware_hash == self.expected_firmware_hash
+        config_matches = config_hash == self.expected_config_hash
+        if not (firmware_matches and config_matches):
+            self.refused.append(action_id)
+            mismatched = [
+                name
+                for name, matches in (("firmware_hash", firmware_matches), ("config_hash", config_matches))
+                if not matches
+            ]
+            detail = (
+                f"{self.spec.fault.value}: {', '.join(mismatched)} does not match the expected release "
+                f"(firmware {firmware_hash[:12]} expected {self.expected_firmware_hash[:12]}, "
+                f"config {config_hash[:12]} expected {self.expected_config_hash[:12]}); execution refused"
+            )
+            return _blocked_result(
+                action,
+                run_id=self._run_id,
+                label=self.spec.fault.value,
+                outcome=ActionOutcome.FAILED,
+                dispatch_state=DispatchState.NOT_SENT,
+                device_state=DeviceState.REJECTED,
+                detail=detail,
+                evidence_ref=f"boot-log://{self._run_id}/firmware-config-identity",
+                timestamp=self._timestamp,
+            )
+        self.forwarded.append(action_id)
+        return self._adapter.dispatch(action)
+
+
 def _isoformat(value: object) -> str:
     render = getattr(value, "isoformat", None)
     if not callable(render):
@@ -509,13 +888,17 @@ __all__ = [
     "COVERAGE_STATUSES",
     "FAULT_INJECTION_VERSION",
     "FAULT_SPECS",
+    "HARDWARE_ANALOGUE_FAULTS",
     "AdapterFaultInjector",
     "FaultInjectionError",
     "FaultSpec",
     "FaultType",
+    "IncompatibleFirmwareConfigInjector",
     "ObservationFaultInjector",
     "RuntimeFault",
     "SafeBehavior",
+    "SupplyUndervoltageInjector",
+    "ThermalDerateStopInjector",
     "coverage_report",
     "declared_faults",
     "fault_spec",

@@ -16,6 +16,16 @@ FROZEN_DISTRIBUTION = {
 
 P2_SCENE_VARIANTS = {"path_blocked", "low_light", "multi_object", "parcel_intake"}
 SIMULATION_MANIFEST_EXTENSIONS = frozenset({"scene_variant"})
+# Issue #582: three physical faults with truthful simulation analogues. They are
+# declared here so manifest admission, the JSON schema enum and the executable
+# taxonomy stay one set; the VAL5 rows stay NOT_EXECUTED.
+HARDWARE_ANALOGUE_FAULT_TYPES = frozenset(
+    {
+        "supply_undervoltage",
+        "thermal_over_temperature",
+        "incompatible_firmware_config",
+    }
+)
 P2_FAULT_TYPES = {
     "actuator_timeout",
     "camera_dropout",
@@ -23,6 +33,7 @@ P2_FAULT_TYPES = {
     "moving_target",
     "occlusion",
     "stale_observation",
+    *HARDWARE_ANALOGUE_FAULT_TYPES,
 }
 # ``none`` is the declared no-fault control the frozen distribution uses. Any other
 # undeclared name used to run as a fault-free control and report ``confirmed``, so

@@ -1,0 +1,1 @@
+{"scenario_id":"supply-undervoltage-001","seed":301,"task_id":"task-place-red-block","world_version":"WorkbenchSim-v0.2","fault_type":"supply_undervoltage","timeout_s":120,"oracle_allowed":false}

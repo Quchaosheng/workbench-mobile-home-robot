@@ -1,0 +1,106 @@
+{
+  "issue": 582,
+  "human_owner": "Quchaosheng",
+  "objective": "Give the three physical faults that have a truthful simulation analogue (VAL5-03 input undervoltage, VAL5-06 over-temperature, VAL5-19 wrong firmware/config hash) an end-to-end simulated path: fault_type values declared in the scenario schema and executable taxonomy, injectors at the supply-monitor, thermal and firmware-identity ports that drive the shipped PostActionLoop to each VAL5 safe outcome without ever producing confirmed, three scenario manifests, a simulated_analogue column on the fault table, and a join test that keeps the physical and simulated sets from drifting.",
+  "decision_supported": "Can the release claim undervoltage, over-temperature and firmware/config-mismatch handling on the strength of a CSV row? No: each claim now names a scenario and an injector that reaches the declared safe outcome in simulation, while the physical rows stay NOT_EXECUTED and cannot be promoted by the simulation.",
+  "allowed_paths": [
+    "libs/application/workbench/application/fault_injection.py",
+    "tools/scripts/scenario_tools.py",
+    "tools/scripts/run_evaluation.py",
+    "interfaces/json_schema/scenario.schema.json",
+    "sim/scenarios/hardware-analogues/**",
+    "hardware/validation/fault-scenarios.csv",
+    "tests/integration/test_fault_injection_coverage.py",
+    "tests/integration/test_hardware_analogue_faults.py",
+    "tests/unit/test_sim_cli.py",
+    "tests/unit/test_transport_fault_coverage.py",
+    "docs/task_packets/issue-582-hardware-analogue-faults.json"
+  ],
+  "read_only_paths": [
+    "sim/scenarios/frozen/**",
+    "sim/scenarios/expanded/**",
+    "docs/evaluation/readiness-report-v1.json",
+    "docs/releases/phase-status-v1.json",
+    "libs/contracts/**",
+    "services/world_model/**",
+    "services/agent_runtime/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "hardware/power/**",
+    "apps/dashboard/**",
+    "services/backend/**"
+  ],
+  "input_refs": [
+    "hardware/validation/fault-scenarios.csv",
+    "hardware/validation/README.md",
+    "interfaces/json_schema/scenario.schema.json",
+    "libs/application/workbench/application/fault_injection.py",
+    "tools/scripts/scenario_tools.py",
+    "tools/scripts/run_evaluation.py",
+    "services/agent_runtime/workbench_agent_runtime/post_action.py",
+    "services/agent_runtime/workbench_agent_runtime/execution_controller.py",
+    "tests/integration/test_fault_injection_coverage.py",
+    "docs/task_packets/transport-fault-evidence-520.json"
+  ],
+  "outputs": [
+    "libs/application/workbench/application/fault_injection.py",
+    "tools/scripts/scenario_tools.py",
+    "tools/scripts/run_evaluation.py",
+    "interfaces/json_schema/scenario.schema.json",
+    "sim/scenarios/hardware-analogues/supply-undervoltage-001.json",
+    "sim/scenarios/hardware-analogues/thermal-over-temperature-001.json",
+    "sim/scenarios/hardware-analogues/incompatible-firmware-config-001.json",
+    "hardware/validation/fault-scenarios.csv",
+    "tests/integration/test_fault_injection_coverage.py",
+    "tests/integration/test_hardware_analogue_faults.py"
+  ],
+  "acceptance": [
+    "supply_undervoltage, thermal_over_temperature and incompatible_firmware_config exist in scenario.schema.json#fault_type, scenario_tools.P2_FAULT_TYPES and fault_injection.FaultType as one set",
+    "each fault has a scenario manifest under sim/scenarios/hardware-analogues/, an injector at a real port boundary (supply monitor, thermal port, firmware/config identity port), and a test driving the shipped ExecutionController and PostActionLoop",
+    "the safe outcomes are observed: controlled stop (SAFE_STOP, not sent, adapter never called) for undervoltage, derate then stop for over-temperature, refusal to execute (FAILED, not sent, adapter never called) for a firmware/config mismatch",
+    "none of the three can produce a confirmed gate verdict: the tests assert STOPPED or INSUFFICIENT_EVIDENCE, no confirmation, and that a stopped or refused step never reaches the verifier",
+    "hardware/validation/fault-scenarios.csv gains a simulated_analogue column naming the fault type for VAL5-03, VAL5-06 and VAL5-19 and none for the other 17 rows; all twenty rows remain NOT_EXECUTED",
+    "a VAL5 row whose claimed analogue has no scenario fails a test, and a scenario whose VAL5 row does not exist also fails, exercised by mutating the join inputs",
+    "coverage reporting keeps the SIMULATED/HARDWARE_TESTED/NOT_EXECUTED vocabulary and marks no analogue hardware-tested or release eligible",
+    "the frozen and expanded corpus is unchanged (12 + 24); scripted runs for the new manifests record a fault/safe_stop and a non-confirmed verification rather than a fabricated completion"
+  ],
+  "commands": [
+    "python3 -m pytest tests/integration/test_fault_injection_coverage.py -v",
+    "python3 -m pytest tests/integration/test_hardware_analogue_faults.py -v",
+    "python3 -m pytest tests/unit/test_transport_fault_coverage.py -v",
+    "python3 -m pytest tests/unit/test_sim_cli.py tests/unit/test_evaluation_tools.py -q",
+    "make contract",
+    "make scenario-check",
+    "make golden-check",
+    "make scenario-conformance",
+    "python3 tools/scripts/check_run_identity.py --runs-root runs/identity-check",
+    "python3 -m ruff check libs/application/workbench/application/fault_injection.py tools/scripts/scenario_tools.py tools/scripts/run_evaluation.py tests/integration/test_fault_injection_coverage.py tests/integration/test_hardware_analogue_faults.py tests/unit/test_sim_cli.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-582-hardware-analogue-faults.json"
+  ],
+  "evidence": [
+    "pytest transcript for test_fault_injection_coverage.py showing the three analogue sections pass",
+    "pytest transcript for test_hardware_analogue_faults.py showing the committed join is clean and each mutated join is refused",
+    "scenario validation output showing 12 frozen and 24 expanded manifests still validate, with the three analogue manifests included in the run table",
+    "sim_cli scripted run of supply-undervoltage-001 showing fault controlled_stop, action_result safe_stop and verification refuted (never confirmed)",
+    "identity and provenance scans over all 39 stored scripted runs",
+    "contract, golden-set and scenario-conformance outputs"
+  ],
+  "stop_conditions": [
+    "interfaces/json_schema/scenario.schema.json is an interface change and requires three independent human approvals before merge; prepare only, do not merge without them",
+    "stop if an analogue cannot be injected without weakening a production boundary or fabricating a sensor reading",
+    "stop if the change would alter a frozen or expanded scenario manifest, seed or label distribution",
+    "stop if the coverage vocabulary would need a new status to express the claim"
+  ],
+  "max_iterations": 12,
+  "data_classification": "public repository source, documentation and test fixtures; no secrets, personal data, credentials or physical measurement data",
+  "model_policy": "AI may write the taxonomy, injectors, scenarios, CSV column, scripted-fixture handling and tests; three named human approvers accept the fault_type enum change and the Owner accepts the VAL5 analogue mapping",
+  "risks_and_fallbacks": [
+    "adding P2_FAULT_TYPES could fail the corpus coverage check; fallback is that three additive manifests under sim/scenarios/hardware-analogues/ declare the types while frozen and expanded counts stay 12 and 24",
+    "a scripted fixture could show confirmed for a fault scenario; fallback is that run_evaluation.scripted_events emits a fault event and a non-confirmed verification for the three analogue types",
+    "an injector could silently turn into a completion; fallback is that each test drives PostActionLoop and asserts the stop/refusal reaches the gate before the verifier is called",
+    "a VAL5 row could claim an analogue with no executable path; fallback is the two-way join test that fails on either a missing scenario or an unclaimed scenario",
+    "rollback removes the three enum values, three scenarios, three injectors and the column; the additive change leaves frozen scenarios and golden files untouched"
+  ]
+}

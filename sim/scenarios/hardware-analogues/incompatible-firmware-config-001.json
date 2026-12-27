@@ -1,0 +1,1 @@
+{"scenario_id":"incompatible-firmware-config-001","seed":303,"task_id":"task-place-red-block","world_version":"WorkbenchSim-v0.2","fault_type":"incompatible_firmware_config","timeout_s":120,"oracle_allowed":false}

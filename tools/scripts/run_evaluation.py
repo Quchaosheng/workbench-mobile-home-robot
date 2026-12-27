@@ -25,6 +25,7 @@ enable_local_packages()
 from release_eligibility import build_provenance, evaluate_eligibility
 from scenario_tools import (
     EXTERNAL_STARTUP_GRACE_SECONDS,
+    HARDWARE_ANALOGUE_FAULT_TYPES,
     TASK_PROFILES,
     materialize_scenario,
     validate_simulation_manifest,
@@ -53,6 +54,31 @@ EVENT_TYPES = {
     "verification",
 }
 VERIFICATION_STATUSES = {"confirmed", "insufficient_evidence", "refuted"}
+
+# Issue #582: how a scripted fixture represents the three physical faults whose
+# safe outcome is a stop or a refusal. The fixture never synthesises a confirmed
+# goal for them; the runtime proof lives in the injector tests, and this table
+# keeps `sim_cli run --all --runner scripted` honest about the terminal state.
+ANALOGUE_ACTION_OUTCOME = {
+    "supply_undervoltage": "safe_stop",
+    "thermal_over_temperature": "safe_stop",
+    "incompatible_firmware_config": "failed",
+}
+ANALOGUE_DEVICE_STATE = {
+    "supply_undervoltage": "stopped",
+    "thermal_over_temperature": "stopped",
+    "incompatible_firmware_config": "rejected",
+}
+ANALOGUE_TERMINAL_STATE = {
+    "supply_undervoltage": "controlled_stop",
+    "thermal_over_temperature": "derate_then_stop",
+    "incompatible_firmware_config": "refused_before_dispatch",
+}
+ANALOGUE_FIXTURE_VERDICT = {
+    "supply_undervoltage": ("refuted", "goal_not_satisfied"),
+    "thermal_over_temperature": ("refuted", "goal_not_satisfied"),
+    "incompatible_firmware_config": ("insufficient_evidence", "evidence_missing"),
+}
 MAX_EVENT_LOG_BYTES = 10 * 1024 * 1024
 MAX_EVENTS_PER_RUN = 10_000
 # The matrix is versions x scenarios, and every cell is an external process and an
@@ -297,6 +323,9 @@ def _action_result_payload(
     entity_id: str | None = None,
     resulting_location: str | None = None,
     detail: str | None = None,
+    outcome: str | None = None,
+    dispatch_state: str | None = None,
+    device_state: str | None = None,
 ) -> dict[str, Any]:
     """Build a contract-valid ActionResult payload for one semantic action.
 
@@ -304,14 +333,20 @@ def _action_result_payload(
     the claimed location, so a completed action without a destination omits the
     pair instead of recording half a claim. The reducer owns this rule and the
     producer states a payload it can accept.
+
+    ``outcome``, ``dispatch_state`` and ``device_state`` are overridable for the
+    hardware-analogue faults (issue #582): a controlled stop is a ``safe_stop``
+    that was never sent, not a failed send, and the fixture says which one it is.
     """
+
+    resolved_outcome = outcome if outcome is not None else ("completed" if succeeded else "failed")
     payload: dict[str, Any] = {
         "result_id": f"result-{action_id}",
         "action_id": action_id,
         "run_id": run_id,
-        "outcome": "completed" if succeeded else "failed",
-        "dispatch_state": "sent",
-        "device_state": "confirmed" if succeeded else "rejected",
+        "outcome": resolved_outcome,
+        "dispatch_state": dispatch_state if dispatch_state is not None else "sent",
+        "device_state": (device_state if device_state is not None else ("confirmed" if succeeded else "rejected")),
         "started_at": started_at,
         "ended_at": occurred_at,
         "clock_id": "wall",
@@ -489,6 +524,7 @@ def scripted_events(version: str, manifest: dict[str, Any], commit: str, seed_ba
     )
 
     fault_type = manifest["fault_type"]
+    hardware_analogue_fault = fault_type in HARDWARE_ANALOGUE_FAULT_TYPES
     low_evidence_fault = fault_type in {"occlusion", "camera_dropout", "stale_observation"}
     recoverable_fault = fault_type in {"grasp_failure", "actuator_timeout"}
     evidence: list[str] = []
@@ -579,6 +615,44 @@ def scripted_events(version: str, manifest: dict[str, Any], commit: str, seed_ba
         )
 
     operation_failed = False
+    if hardware_analogue_fault:
+        # Issue #582: a physical fault whose safe outcome is a stop or a refusal
+        # gets a truthful fixture. It records the blocking action and the fault
+        # evidence, never a completed manipulation, so the scripted run cannot be
+        # mistaken for a confirmation the injector tests did not produce.
+        target_entity = operations[0][0] if operations else scene["objects"][0]["entity_id"]
+        blocked_action_id = next_action_id()
+        fault_ref = f"fault-log://{run_id}/{fault_type}"
+        append("action_request", {"action_id": blocked_action_id, "action_type": "grasp", "target_id": target_entity})
+        append(
+            "fault",
+            {
+                "fault_type": fault_type,
+                "terminal_state": ANALOGUE_TERMINAL_STATE[fault_type],
+                "detail": f"{fault_type}: safe outcome reached before task completion",
+            },
+            [fault_ref],
+        )
+        evidence.append(fault_ref)
+        append(
+            "action_result",
+            _action_result_payload(
+                action_id=blocked_action_id,
+                run_id=run_id,
+                occurred_at=occurred_at_for(len(events)),
+                started_at=occurred_at_for(len(events) - 1),
+                succeeded=False,
+                evidence_refs=[fault_ref],
+                entity_id=target_entity,
+                detail=fault_type,
+                outcome=ANALOGUE_ACTION_OUTCOME[fault_type],
+                dispatch_state="not_sent",
+                device_state=ANALOGUE_DEVICE_STATE[fault_type],
+            ),
+            [fault_ref],
+        )
+        operation_failed = True
+        operations = ()
     for operation_index, (entity_id, destination_id) in enumerate(operations):
         grasp_action_id = next_action_id()
         append(
@@ -693,7 +767,9 @@ def scripted_events(version: str, manifest: dict[str, Any], commit: str, seed_ba
             [place_ref],
         )
 
-    if low_evidence_fault:
+    if hardware_analogue_fault:
+        status, reason_code = ANALOGUE_FIXTURE_VERDICT[fault_type]
+    elif low_evidence_fault:
         status = "insufficient_evidence"
         reason_code = "stale_observation" if fault_type == "stale_observation" else "confidence_below_threshold"
     elif fault_type == "moving_target" or operation_failed:

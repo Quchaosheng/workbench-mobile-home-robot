@@ -17,6 +17,9 @@
         "moving_target",
         "occlusion",
         "stale_observation",
+        "supply_undervoltage",
+        "thermal_over_temperature",
+        "incompatible_firmware_config",
         "none"
       ]
     },

@@ -43,7 +43,9 @@ class SimulationCliTests(unittest.TestCase):
     def test_doctor_is_diagnostic_and_require_mode_is_fail_closed(self) -> None:
         report, exit_code = doctor()
         self.assertEqual(exit_code, 0)
-        self.assertEqual(report["scenario_count"], 36)
+        # 12 frozen + 24 expanded regression manifests plus the three
+        # hardware-analogue fault scenarios added by issue #582.
+        self.assertEqual(report["scenario_count"], 39)
         self.assertFalse(report["simulator_ready"])
         _, required_exit = doctor(require_gazebo=True)
         self.assertEqual(required_exit, 2)

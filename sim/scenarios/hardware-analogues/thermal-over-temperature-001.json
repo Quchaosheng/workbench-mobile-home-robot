@@ -1,0 +1,1 @@
+{"scenario_id":"thermal-over-temperature-001","seed":302,"task_id":"task-place-red-block","world_version":"WorkbenchSim-v0.2","fault_type":"thermal_over_temperature","timeout_s":120,"oracle_allowed":false}

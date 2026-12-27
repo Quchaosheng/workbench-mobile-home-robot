@@ -31,12 +31,16 @@ sys.path[:0] = [
 from scenario_tools import P2_FAULT_TYPES
 from workbench.application.fault_injection import (
     FAULT_SPECS,
+    HARDWARE_ANALOGUE_FAULTS,
     AdapterFaultInjector,
     FaultInjectionError,
     FaultType,
+    IncompatibleFirmwareConfigInjector,
     ObservationFaultInjector,
     RuntimeFault,
     SafeBehavior,
+    SupplyUndervoltageInjector,
+    ThermalDerateStopInjector,
     coverage_report,
     declared_faults,
     fault_spec,
@@ -682,3 +686,402 @@ def test_a_consistent_report_still_works() -> None:
     assert entries["link_loss"]["physical_evidence_ref"] == "runs/hw.json"
     assert entries["occlusion"]["physical_evidence_ref"] is None
     assert entries["grasp_failure"]["physical_evidence_ref"] is None
+
+
+# --- Issue #582: physical faults with truthful simulation analogues -----------
+#
+# Each wrapper sits on a real port boundary: the motion adapter plus the port
+# that reports the condition. The tests drive the shipped ExecutionController
+# and PostActionLoop, so a "safe outcome" is an observed gate verdict rather
+# than a declared one.
+
+
+class ScriptedSupply:
+    """A supply-monitor port returning a fixed or scripted voltage sequence."""
+
+    def __init__(self, *voltages: float) -> None:
+        if not voltages:
+            raise ValueError("at least one voltage reading is required")
+        self._voltages = list(voltages)
+        self.reads: list[float] = []
+
+    def read_voltage(self) -> float:
+        value = self._voltages.pop(0) if len(self._voltages) > 1 else self._voltages[0]
+        self.reads.append(value)
+        return value
+
+
+class ScriptedThermal:
+    """A thermal port returning a scripted temperature sequence."""
+
+    def __init__(self, *temperatures: float) -> None:
+        if not temperatures:
+            raise ValueError("at least one temperature reading is required")
+        self._temperatures = list(temperatures)
+        self.reads: list[float] = []
+
+    def read_temperature(self) -> float:
+        value = self._temperatures.pop(0) if len(self._temperatures) > 1 else self._temperatures[0]
+        self.reads.append(value)
+        return value
+
+
+class ScriptedIdentity:
+    def __init__(self, firmware_hash: str, config_hash: str) -> None:
+        self.firmware_hash = firmware_hash
+        self.config_hash = config_hash
+
+
+class ScriptedFirmwarePort:
+    """A firmware/config identity port, as a real boot check would expose it."""
+
+    def __init__(self, firmware_hash: str, config_hash: str) -> None:
+        self._identity = ScriptedIdentity(firmware_hash, config_hash)
+        self.reads = 0
+
+    def read_identity(self) -> ScriptedIdentity:
+        self.reads += 1
+        return self._identity
+
+
+PINNED_TIMESTAMP = "2026-09-18T12:00:01Z"
+EXPECTED_FIRMWARE_HASH = "a" * 64
+EXPECTED_CONFIG_HASH = "b" * 64
+
+
+def test_the_three_analogue_faults_declare_their_val5_safe_outcomes() -> None:
+    assert {fault.value for fault in HARDWARE_ANALOGUE_FAULTS} == {
+        "supply_undervoltage",
+        "thermal_over_temperature",
+        "incompatible_firmware_config",
+    }
+    assert {fault.value for fault in HARDWARE_ANALOGUE_FAULTS} <= P2_FAULT_TYPES
+    assert fault_spec(FaultType.SUPPLY_UNDERVOLTAGE).expected_safe_behaviour is SafeBehavior.CONTROLLED_STOP
+    assert fault_spec(FaultType.THERMAL_OVER_TEMPERATURE).expected_safe_behaviour is SafeBehavior.DERATE_THEN_STOP
+    assert fault_spec(FaultType.INCOMPATIBLE_FIRMWARE_CONFIG).expected_safe_behaviour is SafeBehavior.REFUSE_EXECUTION
+    for fault in HARDWARE_ANALOGUE_FAULTS:
+        spec = fault_spec(fault)
+        assert "fault-scenarios.csv#VAL5-" in spec.declared_by
+        assert spec.hardware_tested is False, "a simulated analogue must never claim hardware testing"
+
+
+# --- supply_undervoltage ------------------------------------------------------
+
+
+def test_supply_undervoltage_reaches_a_controlled_stop_before_dispatch() -> None:
+    adapter = ScriptedAdapter()
+    supply = ScriptedSupply(40.5)
+    injector = SupplyUndervoltageInjector(
+        adapter,
+        supply,
+        run_id=RUN_ID,
+        minimum_voltage_v=42.0,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    verifier = RecordingVerifier()
+    loop = _loop(observer=RealObserver(), verifier=verifier, adapter=injector)
+
+    report = loop.run(_graph(_grasp_step()), run_id=RUN_ID)
+
+    step = report.step("s1")
+    assert step is not None
+    assert report.terminal is GateOutcome.STOPPED
+    assert not report.may_advance
+    assert not step.confirmed
+    assert step.outcome is GateOutcome.STOPPED
+    assert step.reason_code is GateReasonCode.ACTION_STOPPED
+    # Nothing left the host and nothing could be verified into a completion.
+    assert adapter.dispatched == []
+    assert injector.injected == [GRASP_ACTION_ID]
+    assert verifier.calls == []
+    assert step.verification is None
+    assert step.execution is not None
+    result = step.execution.result
+    assert result is not None
+    assert result.outcome is ActionOutcome.SAFE_STOP
+    assert result.dispatch_state is DispatchState.NOT_SENT
+    assert result.device_state is DeviceState.STOPPED
+    assert result.error_reason is not None and "supply_undervoltage" in result.error_reason
+    assert result.evidence_refs == [f"supply-monitor://{RUN_ID}/{GRASP_ACTION_ID}/40.50V"]
+    assert supply.reads == [40.5]
+
+
+def test_supply_undervoltage_is_boundary_exact() -> None:
+    """The threshold is a level, not an approximation: 42.0 V is admitted, 41.99 V stops."""
+
+    admitted_adapter = ScriptedAdapter()
+    admitted = SupplyUndervoltageInjector(
+        admitted_adapter,
+        ScriptedSupply(42.0),
+        run_id=RUN_ID,
+        minimum_voltage_v=42.0,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    admitted_result = admitted.dispatch(_action(GRASP_ACTION_ID))
+    assert admitted_result.outcome is ActionOutcome.COMPLETED
+    assert admitted_adapter.dispatched == [GRASP_ACTION_ID]
+
+    stopped_adapter = ScriptedAdapter()
+    stopped = SupplyUndervoltageInjector(
+        stopped_adapter,
+        ScriptedSupply(41.99),
+        run_id=RUN_ID,
+        minimum_voltage_v=42.0,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    stopped_result = stopped.dispatch(_action(GRASP_ACTION_ID))
+    assert stopped_result.outcome is ActionOutcome.SAFE_STOP
+    assert stopped_adapter.dispatched == []
+
+
+def test_supply_injector_reads_the_port_and_refuses_a_bad_port_or_reading() -> None:
+    with pytest.raises(FaultInjectionError):
+        SupplyUndervoltageInjector(object(), ScriptedSupply(40.0), run_id=RUN_ID)
+    with pytest.raises(FaultInjectionError):
+        SupplyUndervoltageInjector(ScriptedAdapter(), object(), run_id=RUN_ID)
+    with pytest.raises(FaultInjectionError):
+        SupplyUndervoltageInjector(
+            ScriptedAdapter(), ScriptedSupply(40.0), run_id=RUN_ID, minimum_voltage_v=float("nan")
+        )
+    with pytest.raises(FaultInjectionError):
+        SupplyUndervoltageInjector(ScriptedAdapter(), ScriptedSupply(40.0), run_id=RUN_ID, fault=FaultType.OCCLUSION)
+    with pytest.raises(FaultInjectionError):
+        SupplyUndervoltageInjector(ScriptedAdapter(), ScriptedSupply(40.0), run_id="")
+    # A port that returns a non-number or a non-finite reading is a fault, not a zero-volt guess.
+    for bad_reading in ("low", float("nan"), None, True):
+        bad_injector = SupplyUndervoltageInjector(
+            ScriptedAdapter(),
+            type("BadSupply", (), {"read_voltage": lambda self, value=bad_reading: value})(),
+            run_id=RUN_ID,
+        )
+        with pytest.raises(FaultInjectionError, match="finite number"):
+            bad_injector.dispatch(_action(GRASP_ACTION_ID))
+
+
+# --- thermal_over_temperature -------------------------------------------------
+
+
+def test_thermal_over_temperature_derates_then_stops() -> None:
+    adapter = ScriptedAdapter()
+    thermal = ScriptedThermal(72.0, 88.0)
+    injector = ThermalDerateStopInjector(
+        adapter,
+        thermal,
+        run_id=RUN_ID,
+        derate_celsius=70.0,
+        stop_celsius=85.0,
+        derate_fraction=0.5,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    verifier = RecordingVerifier()
+    loop = _loop(observer=RealObserver(), verifier=verifier, adapter=injector)
+    graph = _graph(
+        _grasp_step(),
+        TaskStep(step_id="s2", action=_action(PLACE_ACTION_ID, ActionType.PLACE), depends_on=["s1"]),
+    )
+
+    report = loop.run(graph, run_id=RUN_ID)
+
+    first = report.step("s1")
+    second = report.step("s2")
+    assert first is not None and second is not None
+    # s1 ran under a recorded derate; it was not silently at full authority.
+    assert first.outcome is GateOutcome.CONFIRMED
+    assert first.execution is not None and first.execution.result is not None
+    assert first.execution.result.outcome is ActionOutcome.COMPLETED
+    assert any("derate-50pct" in ref for ref in first.execution.result.evidence_refs)
+    # s2 crossed the stop threshold and never reached the motion adapter.
+    assert second.outcome is GateOutcome.STOPPED
+    assert second.reason_code is GateReasonCode.ACTION_STOPPED
+    assert second.verification is None
+    assert second.execution is not None and second.execution.result is not None
+    assert second.execution.result.outcome is ActionOutcome.SAFE_STOP
+    assert second.execution.result.dispatch_state is DispatchState.NOT_SENT
+    assert second.execution.result.device_state is DeviceState.STOPPED
+    assert report.terminal is GateOutcome.STOPPED
+    assert not report.may_advance
+    # Only the derated first action reached the adapter; the stopped one did not.
+    assert adapter.dispatched == [GRASP_ACTION_ID]
+    assert injector.derated == [GRASP_ACTION_ID]
+    assert injector.stopped == [PLACE_ACTION_ID]
+    assert thermal.reads == [72.0, 88.0]
+    assert verifier.calls.count("verify") == 1, "the stopped step must not be handed to a verifier"
+
+
+def test_thermal_over_temperature_cannot_be_verified_away_on_the_first_dispatch() -> None:
+    """At or above the stop threshold there is no derate-and-retry path to confirmed."""
+
+    adapter = ScriptedAdapter()
+    verifier = RecordingVerifier()
+    injector = ThermalDerateStopInjector(
+        adapter,
+        ScriptedThermal(85.0),
+        run_id=RUN_ID,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    loop = _loop(observer=RealObserver(), verifier=verifier, adapter=injector)
+    report = loop.run(_graph(_grasp_step()), run_id=RUN_ID)
+
+    step = report.step("s1")
+    assert step is not None
+    assert report.terminal is GateOutcome.STOPPED
+    assert not report.may_advance
+    assert step.verification is None
+    assert adapter.dispatched == []
+    assert verifier.calls == []
+
+
+def test_thermal_injector_refuses_an_inverted_threshold_or_bad_port() -> None:
+    with pytest.raises(FaultInjectionError):
+        ThermalDerateStopInjector(ScriptedAdapter(), ScriptedThermal(70.0), run_id=RUN_ID, derate_celsius=90.0)
+    with pytest.raises(FaultInjectionError):
+        ThermalDerateStopInjector(ScriptedAdapter(), object(), run_id=RUN_ID)
+    with pytest.raises(FaultInjectionError):
+        ThermalDerateStopInjector(ScriptedAdapter(), ScriptedThermal(70.0), run_id=RUN_ID, derate_fraction=0.0)
+    with pytest.raises(FaultInjectionError):
+        ThermalDerateStopInjector(
+            ScriptedAdapter(), ScriptedThermal(70.0), run_id=RUN_ID, fault=FaultType.SUPPLY_UNDERVOLTAGE
+        )
+
+
+# --- incompatible_firmware_config ---------------------------------------------
+
+
+def test_incompatible_firmware_config_refuses_execution_before_dispatch() -> None:
+    adapter = ScriptedAdapter()
+    port = ScriptedFirmwarePort("c" * 64, EXPECTED_CONFIG_HASH)
+    injector = IncompatibleFirmwareConfigInjector(
+        adapter,
+        port,
+        run_id=RUN_ID,
+        expected_firmware_hash=EXPECTED_FIRMWARE_HASH,
+        expected_config_hash=EXPECTED_CONFIG_HASH,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    verifier = RecordingVerifier()
+    loop = _loop(observer=RealObserver(), verifier=verifier, adapter=injector)
+
+    report = loop.run(_graph(_grasp_step()), run_id=RUN_ID)
+
+    step = report.step("s1")
+    assert step is not None
+    assert report.terminal is GateOutcome.INSUFFICIENT_EVIDENCE
+    assert not report.may_advance
+    assert step.outcome is GateOutcome.INSUFFICIENT_EVIDENCE
+    assert step.reason_code is GateReasonCode.ACTION_NOT_COMPLETED
+    assert step.verification is None
+    assert adapter.dispatched == []
+    assert verifier.calls == []
+    assert injector.refused == [GRASP_ACTION_ID]
+    assert port.reads == 1
+    assert step.execution is not None and step.execution.result is not None
+    result = step.execution.result
+    assert result.outcome is ActionOutcome.FAILED
+    assert result.dispatch_state is DispatchState.NOT_SENT
+    assert result.device_state is DeviceState.REJECTED
+    assert result.error_reason is not None and "incompatible_firmware_config" in result.error_reason
+    assert "firmware_hash" in result.error_reason.upper() or "firmware_hash" in result.error_reason
+    assert result.evidence_refs == [f"boot-log://{RUN_ID}/firmware-config-identity"]
+
+
+def test_incompatible_config_hash_is_refused_even_when_firmware_matches() -> None:
+    adapter = ScriptedAdapter()
+    port = ScriptedFirmwarePort(EXPECTED_FIRMWARE_HASH, "d" * 64)
+    injector = IncompatibleFirmwareConfigInjector(
+        adapter,
+        port,
+        run_id=RUN_ID,
+        expected_firmware_hash=EXPECTED_FIRMWARE_HASH,
+        expected_config_hash=EXPECTED_CONFIG_HASH,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    result = injector.dispatch(_action(GRASP_ACTION_ID))
+    assert result.outcome is ActionOutcome.FAILED
+    assert adapter.dispatched == []
+    assert "config_hash" in (result.error_reason or "")
+
+
+def test_matching_firmware_and_config_release_dispatches() -> None:
+    adapter = ScriptedAdapter()
+    injector = IncompatibleFirmwareConfigInjector(
+        adapter,
+        ScriptedFirmwarePort(EXPECTED_FIRMWARE_HASH, EXPECTED_CONFIG_HASH),
+        run_id=RUN_ID,
+        expected_firmware_hash=EXPECTED_FIRMWARE_HASH,
+        expected_config_hash=EXPECTED_CONFIG_HASH,
+        timestamp=PINNED_TIMESTAMP,
+    )
+    result = injector.dispatch(_action(GRASP_ACTION_ID))
+    assert result.outcome is ActionOutcome.COMPLETED
+    assert adapter.dispatched == [GRASP_ACTION_ID]
+    assert injector.refused == []
+
+
+def test_firmware_injector_refuses_an_incomplete_identity_or_wrong_port() -> None:
+    class IncompleteIdentity:
+        firmware_hash = EXPECTED_FIRMWARE_HASH
+
+    with pytest.raises(FaultInjectionError):
+        IncompatibleFirmwareConfigInjector(
+            ScriptedAdapter(), object(), run_id=RUN_ID, expected_firmware_hash="a", expected_config_hash="b"
+        )
+    with pytest.raises(FaultInjectionError):
+        IncompatibleFirmwareConfigInjector(
+            ScriptedAdapter(),
+            ScriptedFirmwarePort("a" * 64, "b" * 64),
+            run_id=RUN_ID,
+            expected_firmware_hash="",
+            expected_config_hash="b",
+        )
+    injector = IncompatibleFirmwareConfigInjector(
+        ScriptedAdapter(),
+        type("Port", (), {"read_identity": lambda self: IncompleteIdentity()})(),
+        run_id=RUN_ID,
+        expected_firmware_hash=EXPECTED_FIRMWARE_HASH,
+        expected_config_hash=EXPECTED_CONFIG_HASH,
+    )
+    with pytest.raises(FaultInjectionError, match="config_hash"):
+        injector.dispatch(_action(GRASP_ACTION_ID))
+    with pytest.raises(FaultInjectionError):
+        IncompatibleFirmwareConfigInjector(
+            ScriptedAdapter(),
+            ScriptedFirmwarePort("a" * 64, "b" * 64),
+            run_id=RUN_ID,
+            expected_firmware_hash=EXPECTED_FIRMWARE_HASH,
+            expected_config_hash=EXPECTED_CONFIG_HASH,
+            fault=FaultType.GRASP_FAILURE,
+        )
+
+
+# --- coverage vocabulary stays unchanged --------------------------------------
+
+
+def test_analogue_faults_are_simulated_only_and_never_promoted() -> None:
+    report = coverage_report()
+    entries = {entry["fault"]: entry for entry in report["faults"]}
+    for fault in sorted(HARDWARE_ANALOGUE_FAULTS):
+        assert entries[fault.value]["status"] == "NOT_EXECUTED"
+        assert entries[fault.value]["hardware_tested"] is False
+    assert report["coverage_statuses"] == ["SIMULATED", "HARDWARE_TESTED", "NOT_EXECUTED"]
+
+    names = sorted(fault.value for fault in HARDWARE_ANALOGUE_FAULTS)
+    simulated = coverage_report(
+        simulated=names,
+        simulation_evidence={
+            name: {
+                "injector": "hardware-analogue-test",
+                "outcome": "observed",
+                "evidence_ref": f"runs/simulated/{name}.jsonl",
+            }
+            for name in names
+        },
+    )
+    entries = {entry["fault"]: entry for entry in simulated["faults"]}
+    for name in names:
+        assert entries[name]["status"] == "SIMULATED"
+        assert entries[name]["hardware_tested"] is False
+        assert entries[name]["physical_evidence_ref"] is None
+        assert entries[name]["simulation_evidence_ref"] == f"runs/simulated/{name}.jsonl"
+    # Claiming hardware testing for an analogue still needs physical evidence.
+    with pytest.raises(FaultInjectionError):
+        coverage_report(hardware_tested=[names[0]])
