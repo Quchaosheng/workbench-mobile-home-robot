@@ -1,0 +1,77 @@
+{
+  "issue": "625, 576, 592, 570",
+  "issues": [625, 576, 592, 570],
+  "human_owner": "Quchaosheng",
+  "objective": "Remove the intermittent kernel-module saturation accounting failure without widening its assertions, add a negative software-axis test for evidence-class promotion, bind sim2real reference values to recomputable run artifacts or explicit GAPs, and pre-register the operator usability study protocol while leaving its sessions unexecuted.",
+  "decision_supported": "Can the wbcan saturation harness size its own receiver instead of treating socket-buffer overflow as driver loss, and can the sim2real matrix refuse illustrative numbers until a run exists?",
+  "allowed_paths": [
+    "Makefile",
+    "docs/evaluation/operator-usability-study.md",
+    "docs/evaluation/sim2real-references.md",
+    "docs/task_packets/issue-625-576-592-570-ci-and-evidence.json",
+    "hardware/validation/sim2real-matrix.csv",
+    "hardware/validation/tools/recompute_sim_reference.py",
+    "kernel/wbcan/test_state_concurrency.py",
+    "tests/hardware/test_sim2real_reference.py",
+    "tests/integration/test_evidence_class_promotion.py",
+    "tests/unit/test_linux_driver_tests.py",
+    "tools/qa/scenario-conformance-v1.json"
+  ],
+  "read_only_paths": [
+    "docs/project-management/status.md",
+    "hardware/validation/generated/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**",
+    "services/**",
+    "libs/**"
+  ],
+  "acceptance": [
+    "The multi-producer saturation stage provisions the receiver socket for the whole declared burst, keeps the lossless assertions, and records effective buffer bytes, socket drops and driver RX drops as validated evidence",
+    "Unit tests reject an undersized receiver buffer, non-zero socket/driver drops, and prove the receive-buffer sizing and drop parsing helpers",
+    "A stand-in WORKBENCH_GAZEBO_COMMAND runner drives sim_cli to a recorded run; a GAZEBO manifest promotes to gazebo true and release_eligible true with physical false, a SCRIPTED_FIXTURE manifest is refused, and a non-zero exit is recorded as FAILED rather than a pass",
+    "The scenario conformance corpus records the promotion check on the software axis only",
+    "Every sim2real matrix row is either bound to a run, scenario, commit and rule or is GAP with a reason, producer and owner; acceptance bands are pinned and cannot be widened",
+    "The recomputation fails on a value without a backing run or a value that disagrees with its artifact, and reports an over-band reference as FINDINGS rather than PASS",
+    "make sim2real-reference-check runs the recomputation and the sim2real hardware tests and is part of make check",
+    "The usability study protocol names participants, tasks, success criteria and recording method and is explicitly NOT_EXECUTED with no findings claimed"
+  ],
+  "commands": [
+    "python3 -m pytest tests/unit/test_linux_driver_tests.py -k \"saturation or provision or read_socket or stress_report or delivery\" -q",
+    "python3 -m ruff check kernel/wbcan/test_state_concurrency.py tests/unit/test_linux_driver_tests.py tests/integration/test_evidence_class_promotion.py hardware/validation/tools/recompute_sim_reference.py tests/hardware/test_sim2real_reference.py",
+    "python3 -m pytest tests/integration -k \"evidence_class and promotion\" -v",
+    "make readiness-report-check",
+    "make scenario-conformance",
+    "make sim2real-reference-check",
+    "python3 -m pytest tests/unit -k dashboard -q",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/issue-625-576-592-570-ci-and-evidence.json --base e6fd5d4",
+    "git diff --stat e6fd5d4..HEAD"
+  ],
+  "evidence": [
+    "Six failing kernel-module CI jobs (jobs 141705012129, 141705037087, 141709904101, 141713274962, 141733889088 and 141727216849) show sent=250 per producer with total received=547-592 frames, zero duplicates or unexpected frames and longest_no_progress<=1 ms; the per-run totals match a fixed receiver socket capacity (~570 frames with default SO_RCVBUF)",
+    "tests/unit/test_linux_driver_tests.py: 18 saturation/stress tests pass; 61 driver tests pass excluding the pre-existing PermissionError controlled-load cases",
+    "tests/integration/test_evidence_class_promotion.py: 4 passed; make readiness-report-check and make scenario-conformance pass with the corpus software-axis record",
+    "make sim2real-reference-check: committed matrix PASS with 8 GAP, 0 run-bound, 0 findings; 7 sim2real hardware tests pass, covering run recomputation, edited value drift, missing artifact, band widening, over-band FINDING and simulation-boundary refusal",
+    "tests/hardware: 262 passed, 1 deselected (pre-existing /dev/shm PermissionError in concurrent evidence registration)",
+    "tests/unit -k dashboard: 143 passed, 1 skipped; apps/dashboard has no collected tests and the study remains NOT_EXECUTED",
+    "Ruff check and format-check pass on all changed Python files; check_doc_references resolves 188 pages"
+  ],
+  "stop_conditions": [
+    "requires privileged loading of kernel/wbcan/wbcan.ko to execute the saturation probe locally",
+    "requires changing robot/control, firmware, interfaces or sim, or claiming physical, MCU or real Gazebo evidence",
+    "requires recruiting three external participants or running a real Gazebo household-world run for the usability study",
+    "requires a human-owned release tag, GHCR credentials or a policy decision on PR-only required checks such as dependency-review",
+    "the task cannot be verified without running the affected indexer or generating the target site",
+    "required checks fail for reasons unrelated to this diff"
+  ],
+  "max_iterations": 3,
+  "data_classification": "public repository evidence; no participant personal data is committed",
+  "risks_and_fallbacks": [
+    "The wbcan fix is validated by unit tests and by analysis of the failing CI artifacts; the privileged kernel probe was not executed on this host because sudo/CAP_NET_ADMIN is unavailable",
+    "The sim2real run artifact used in tests is synthetic and lives in a temporary directory; no committed row cites it and all committed rows remain GAP",
+    "The usability protocol is a pre-registration only; no session, finding or production usability claim exists"
+  ]
+}
