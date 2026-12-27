@@ -1,0 +1,431 @@
+{
+  "schema": "rua-console-evidence-v1",
+  "captured": "2026-12-17",
+  "scope": "以下数字均为 2026-12-17 本机（macOS arm64 / Apple M5，CPU）归档记录快照；单次或小样本运行，未做随机交错或受控重复实验。它们不是成功率、性能或泛化结论，也不是 Orin 数据。本页主报告的实时数据来自本次 /api/run 或 /api/runtime/run 响应，与这些归档记录分开显示。",
+  "cards": [
+    {
+      "id": "mujoco-smoke-reference",
+      "kicker": "MuJoCo × ACT × det-embodied-rt",
+      "title": "真实物理回合跑通，reference 成功标记 3/3 对齐 native",
+      "verdict": "已验证 · 本机真实物理步进",
+      "tags": [
+        "已验证",
+        "本地小样本",
+        "非 Orin"
+      ],
+      "tone": "verify",
+      "stats": [
+        {
+          "value": "234",
+          "unit": "步",
+          "label": "ORT 实时回合：成功（空等 200ms）"
+        },
+        {
+          "value": "237",
+          "unit": "步",
+          "label": "Python 实时回合：成功（空等 340ms）"
+        },
+        {
+          "value": "3/3",
+          "unit": "",
+          "label": "ORT reference 成功标记与 native 一致"
+        },
+        {
+          "value": "0",
+          "unit": "次",
+          "label": "过期拒收 / 无效拍 / 超期请求"
+        }
+      ],
+      "body": "真实 MuJoCo 物理步进 + AlohaTransferCube-v0 + ACT 公开模型（ORT C++ 1.32.0 / Python 两条后端）。单 seed 1001、单次 smoke（CPU、--threads 1）；reference 三 seed 1000/1001/1002 成功标记 [False, True, True]，与历史 native 3/3 一致；Python reference 同样 3/3。",
+      "caveat": "单 seed、单次运行、共享主机：不是性能 A/B，也不是成功率估计；reference 步数 400/241/264 与历史 native 400/229/281 不同，reward 不可逐位复现。",
+      "source": "项目/det-embodied-rt/experiments/closed_loop/REAL-MUJOCO-SMOKE-2026-12-17.md",
+      "sourceLabel": "REAL-MUJOCO-SMOKE-2026-12-17.md（相邻仓库，文本路径）",
+      "link": null
+    },
+    {
+      "id": "mujoco-2x3",
+      "kicker": "MuJoCo × 2×3 实时批次",
+      "title": "零过期拒收 / 零无效拍 / 零超期请求，但同配置两批成功标记只一致 27/30",
+      "verdict": "已验证（安全计数）· 负结果（跨批波动）",
+      "tags": [
+        "已验证",
+        "本地小样本",
+        "非 Orin",
+        "负结果 / 波动"
+      ],
+      "tone": "warn",
+      "stats": [
+        {
+          "value": "0 / 0 / 0",
+          "unit": "",
+          "label": "三组各 30 回合：过期拒收 / 无效拍 / 超期请求"
+        },
+        {
+          "value": "27/30",
+          "unit": "",
+          "label": "同一 ORT 配置两批成功标记一致"
+        },
+        {
+          "value": "11 → 8",
+          "unit": "/30",
+          "label": "同一 ORT 配置两批成功数（batch 1 → batch 2）"
+        }
+      ],
+      "body": "真实 MuJoCo 实时 50Hz：2 种交接策略 × 额外延迟 0/40/100ms × 5 seeds = 每批 30 回合。ORT b1、ORT b2、Python 三组各 30 回合全部 0 过期拒收 / 0 无效拍 / 0 超期请求。ORT 两批同配置成功标记仅 27/30 一致（baseline d0、timestamped d40 的 seed 1005 由 ✓ 变 ✗）；ORT b1 与 Python 同名回合一致 27/30（12/30 vs 11/30）。",
+      "caveat": "共享主机、批次未随机交错、n=5/格、单次运行：成功数波动是任务非确定性信号，不能据此比较交接策略优劣或估计成功率。",
+      "source": "项目/支撑资料/experiments/closed_loop/real_mujoco_2026-12-17/{ort_2x3,ort_2x3_b2,py_2x3}/closed_loop_2x3.json",
+      "sourceLabel": "closed_loop_2x3.json 原始归档",
+      "link": null
+    },
+    {
+      "id": "mujoco-jitter4",
+      "kicker": "MuJoCo × jitter4（仿真时钟）",
+      "title": "延迟顺序只改变空等位置，不改变汇总时序指标——一个负结果",
+      "verdict": "已验证（时序指标）· 负结果",
+      "tags": [
+        "已验证",
+        "本地小样本",
+        "非 Orin",
+        "负结果",
+        "仿真时钟"
+      ],
+      "tone": "warn",
+      "stats": [
+        {
+          "value": "320 ms",
+          "unit": "",
+          "label": "完整 4 请求回合 A/B/C 队列空等（均一致）"
+        },
+        {
+          "value": "0.96",
+          "unit": "",
+          "label": "有效覆盖率（A/B/C 均一致）"
+        },
+        {
+          "value": "1900 ms",
+          "unit": "",
+          "label": "观测年龄 P95（A/B/C 均一致）"
+        },
+        {
+          "value": "6/30",
+          "unit": "",
+          "label": "总成功回合（全部为 seed 1001）"
+        }
+      ],
+      "body": "30 回合、4 请求 / 400 步；A=80ms 恒定、B=60/100ms 交替、C=60/60/100/100ms 突发。完整 4 请求回合（每组每 phase n=4）队列空等均 320ms、覆盖率均 0.96、年龄 P95 均 1900ms；最长连续空等 A=80ms、B=C=100ms；phase 0/1 重复一致。30 回合均 0 过期拒收 / 0 无效拍 / 0 超期请求。",
+      "caveat": "延迟按仿真时钟回放，不是实时性能测量；推理均值约 44–47ms（仅记录，不参与仿真延迟）。延迟顺序只改变空等位置/连续长度，对任务成功无可复现影响。",
+      "source": "项目/支撑资料/experiments/closed_loop/real_mujoco_2026-12-17/ort_jitter4/jitter_order_400.md",
+      "sourceLabel": "ort_jitter4 原始归档",
+      "link": null
+    },
+    {
+      "id": "mujoco-interleave-load",
+      "kicker": "MuJoCo × 交错 / CPU 竞争观察",
+      "title": "交错与受控扰动：方向可读，但样本不足以排名或归因",
+      "verdict": "已验证（观察记录）· 本地共享主机 · 非因果",
+      "tags": [
+        "已验证",
+        "本地小样本",
+        "非 Orin",
+        "本地共享主机",
+        "非因果 / 不排名"
+      ],
+      "tone": "warn",
+      "full": true,
+      "stats": [
+        {
+          "value": "47.06 / 46.27 / 52.90",
+          "unit": "ms",
+          "label": "t1 / t4 / t8 运行均值 infer（±2.34 / ±1.69 / ±7.65；各 6 次运行，18 次运行成功标记全部 3/3 一致）"
+        },
+        {
+          "value": "65.74 → 95.98",
+          "unit": "ms",
+          "label": "CPU 竞争 smoke realtime infer 均值：无负载 → 8 个 yes 忙循环（3 对交错，各 n=3，6/6 成功）"
+        },
+        {
+          "value": "360 / 300 / 300",
+          "unit": "ms",
+          "label": "有负载队列空等（无负载 220/200/220）；覆盖率 0.923–0.936 vs 0.953–0.957"
+        },
+        {
+          "value": "90.33 / 99.36",
+          "unit": "ms",
+          "label": "ORT / Python 小规模交错 smoke（各 4 次，8/8 成功）：infer 均值；范围 65.7–118.4 vs 90.4–106.4，区间重叠"
+        }
+      ],
+      "body": "A) ORT 线程交错 reference A/B/C（t1 / t4 / t8 各 6 次运行）：全部成功标记 3/3 与 native 一致；运行均值 infer 47.06±2.34 / 46.27±1.69 / 52.90±7.65ms，t8 含 68.31ms 单次离群。B) CPU 竞争 smoke（ORT seed1001，3 对交错）：8 个 yes 忙循环时 infer 均值 65.74 → 95.98ms、队列空等 220/200/220 → 360/300/300ms、覆盖率 0.953–0.957 → 0.923–0.936，6/6 成功。C) ORT / Python 小规模交错 realtime smoke（各 4 次）：8/8 成功，infer 均值 90.33ms（65.7–118.4）vs 99.36ms（90.4–106.4），区间重叠不足以排名。",
+      "caveat": "本地共享主机 / 小样本 / 非因果：每臂或每组仅 3–6 次运行，主机负载随时间漂移，交错只降低整批先后混淆、未消除漂移，不宣称线程或后端胜者；无负载一次 tick_lateness_p95=845.99ms（约 846ms）离群，调度迟到无结论；忙循环结束后无残留 yes 进程（pgrep -x yes 为 0）。队列空等、覆盖率与延迟方向只作本地观察，不外推为稳定倍率或显著性。",
+      "source": "项目/支撑资料/experiments/closed_loop/real_mujoco_2026-12-17/{ort_threads_ab,ort_smoke_cpu_load,ort_py_realtime_ab}/summary.md",
+      "sourceLabel": "三组交错/竞争实验 summary.md 原始归档",
+      "link": null
+    },
+    {
+      "id": "ollama-qwen3",
+      "kicker": "真实本地 Ollama × RobotUseAgent",
+      "title": "qwen3:0.6b：table 真实验证完成，tray 0 次调用，hidden 无进展即停",
+      "verdict": "已验证（本次 4 个 smoke 场景）",
+      "tags": [
+        "已验证",
+        "本地小样本",
+        "非 Orin",
+        "执行器 / 观测为 fake"
+      ],
+      "tone": "verify",
+      "stats": [
+        {
+          "value": "VERIFIED_COMPLETE",
+          "unit": "",
+          "label": "table：observe → grasp → place · 3 决定 / 3 次派发"
+        },
+        {
+          "value": "0 / 0",
+          "unit": "",
+          "label": "tray：0 决定 / 0 次派发（未调用模型）"
+        },
+        {
+          "value": "NO_PROGRESS",
+          "unit": "",
+          "label": "hidden：2 决定 / 1 次派发，重复无效被拦"
+        }
+      ],
+      "body": "真实本地 Ollama（qwen3:0.6b Q4_K_M，127.0.0.1）推理 + 真实 RobotUseAgent 决策/门禁/阶段 trace；provider 实测 table latency 1173.8ms、tokens 480/194；hidden 879.8ms、tokens 401/138；tray 0 次模型调用。执行器与独立观测是确定性 fake（FakeWorld）。",
+      "caveat": "只表示本次 4 个 smoke 场景，不是成功率、泛化或性能结论；Ollama 与模型是临时本地安装，不是仓库依赖或部署要求；没有 Gazebo/MuJoCo/ROS 2/硬件。",
+      "source": "项目/支撑资料/experiments/rua/ollama_smoke_2026-12-17/results.json",
+      "sourceLabel": "docs/experiments/rua-ollama-smoke-2026-12-17.md",
+      "link": "../../docs/experiments/rua-ollama-smoke-2026-12-17.md"
+    },
+    {
+      "id": "ollama-qwen25",
+      "kicker": "负向对照 · fail-closed",
+      "title": "qwen2.5:0.5b 错写 target_id：执行前被拒，零派发",
+      "verdict": "已验证（fail-closed）",
+      "tags": [
+        "已验证",
+        "本地小样本",
+        "非 Orin",
+        "负结果",
+        "执行器 / 观测为 fake"
+      ],
+      "tone": "warn",
+      "stats": [
+        {
+          "value": "REJECTED",
+          "unit": "",
+          "label": "outcome（precondition_failed）"
+        },
+        {
+          "value": "2 / 1",
+          "unit": "",
+          "label": "决定 / 次派发（仅先前的合法 grasp）"
+        },
+        {
+          "value": "0",
+          "unit": "次",
+          "label": "被拒 place 的派发次数（执行前拦截）"
+        }
+      ],
+      "body": "较弱模型在 table 场景先给出合法 grasp；随后提议 place 时把 target_id 错写成 destination_id（“proposed target_id 'destination_id' does not match goal target 'red_block'”），执行前被前置条件复核拒绝。",
+      "caveat": "同上：单次 smoke、fake 执行器/观测；只证明门禁不依赖模型质量，不构成模型成功率比较。",
+      "source": "项目/支撑资料/experiments/rua/ollama_smoke_2026-12-17/results.json · scenario=table_qwen2.5_0.5b",
+      "sourceLabel": "rua-ollama-smoke-2026-12-17.md",
+      "link": "../../docs/experiments/rua-ollama-smoke-2026-12-17.md"
+    },
+    {
+      "id": "robottrace-parse",
+      "kicker": "RoboTraceOpt × 阶段时间线",
+      "title": "17 个阶段事件 / 7 个 step 离线解析成功，缺失阶段如实保留",
+      "verdict": "已验证（离线格式解析）",
+      "tags": [
+        "已验证",
+        "本地小样本",
+        "非 Orin",
+        "离线格式验证 · 非联合运行"
+      ],
+      "tone": "verify",
+      "stats": [
+        {
+          "value": "17 / 7",
+          "unit": "事件 / step",
+          "label": "table.ndjson 解析结果（1 个 run，rc=0）"
+        },
+        {
+          "value": "≈1.56 s",
+          "unit": "",
+          "label": "decision-1 真实观测到的 plan"
+        },
+        {
+          "value": "≈0.15 ms / ≈0.20 ms",
+          "unit": "",
+          "label": "validate / execute（fake adapter）"
+        },
+        {
+          "value": "missing",
+          "unit": "",
+          "label": "dispatch / observe / verify 如实标注，不补 0"
+        }
+      ],
+      "body": "把 Ollama smoke 的 table.ndjson 交给已有 rtopt_cli --agent-events 离线解析：17 个阶段事件 / 1 个 run / 7 个 step，Perfetto JSON 可 json.load；hidden.ndjson 为 9 个事件 / 4 个 step。缺失阶段不出现、不补 0。",
+      "caveat": "只证明 Workbench 导出的阶段格式能被 RoboTraceOpt 正确解析并保留缺口；不是两库联合运行时实验、不做因果归因、不产生 verdict、未进入旧 WindowStats 门禁，也未在 Perfetto UI 实际打开渲染。",
+      "source": "项目/支撑资料/experiments/rua/ollama_smoke_2026-12-17/robottrace/table.report.txt · 项目/RoboTraceOpt-v3/docs/AGENT-TRACE.md",
+      "sourceLabel": "table.report.txt 原始归档",
+      "link": null
+    },
+    {
+      "id": "skill-runtime",
+      "kicker": "det-embodied-rt × SkillRuntime",
+      "title": "CUA 与 RUA 共用一套 SkillRequest → SkillResult 执行管理协议",
+      "verdict": "已验证（C++20 单线程 + FakeBackend 单测）",
+      "tags": [
+        "已验证",
+        "未接真实后端",
+        "非 Orin"
+      ],
+      "tone": "verify",
+      "stats": [
+        {
+          "value": "17 组 / 798",
+          "unit": "CHECK",
+          "label": "test_skill_runtime：17 组 / 798 条 CHECK / 0 失败"
+        },
+        {
+          "value": "3",
+          "unit": "槽",
+          "label": "C++ 单测演示的共享队列容量（协议模板默认 8，可配置）"
+        },
+        {
+          "value": "1",
+          "unit": "个",
+          "label": "唯一在途槽；取消/到期须后端确认"
+        }
+      ],
+      "body": "有界 FIFO 共享队列、跨领域 request_id 去重、now ≥ deadline 即过期、CancelRequested 等待后端确认、取消/到期确认后才派发下一个、终态历史与事件日志有界。归档单测为 17 组 / 798 条 CHECK / 0 失败；本页“CUA + RUA 队列用例”按钮调用后端 POST /api/runtime/run，由真实编译的 det_rt_skill_runner 回放固定命令（重复提交、取消确认 CancelRequested → CancelDelivered → Canceled、下一条派发）。",
+      "caveat": "C++20 单线程状态机 + 确定性 FakeBackend：队列用例与联动任务都调用真实编译的 runner，但仍是 FakeBackend 与固定脚本；未接真实浏览器/桌面、真实模型/机器人/硬件，无真实时钟抖动、线程/并发、跨进程去重或持久化证据。",
+      "source": "项目/det-embodied-rt/docs/SKILL-PROTOCOL.md",
+      "sourceLabel": "SKILL-PROTOCOL.md（相邻仓库，文本路径）",
+      "link": null
+    },
+    {
+      "id": "unverified-frontier",
+      "kicker": "未验证边界",
+      "title": "没有被归档记录证明的事，本页不写成事实",
+      "verdict": "未验证",
+      "tags": [
+        "未验证",
+        "非 Orin"
+      ],
+      "tone": "unverified",
+      "stats": [],
+      "body": "Orin / aarch64、TensorRT、ROS 2、真实相机 / dma-buf / CAN、真机与 VLA；任务成功率、策略优劣、泛化与更大模型的提议质量；受控性能 A/B（共享主机、未随机交错、无置信区间）；CUA 真实浏览器/桌面后端与 RUA 真实模型/机器人接入 SkillRuntime、与 Workbench 联调；多线程/并发、跨进程去重、持久化、断电恢复、真实时钟抖动；RoboTraceOpt 因果归因、Perfetto UI 实际渲染、跨时钟域对时。",
+      "caveat": "控制台实时运行只覆盖 scripted provider + 确定性 ConsoleWorld + 固定队列用例，不覆盖下列未验证项；所有真实数字以归档原始文件与本次接口响应为准。",
+      "source": "项目/支撑资料/experiments/ 与各仓库文档的「仍未验证 / 未验证边界」章节",
+      "sourceLabel": "各仓库未验证边界章节",
+      "link": null
+    }
+  ],
+  "verified": [
+    "真实 MuJoCo 物理回合 + ACT 公开模型接线跑通（ORT / Python，单 seed 1001 smoke）",
+    "reference 成功标记与历史 native 3/3 一致（仅成功标记；步数与 reward 不逐位复现）",
+    "2×3 三组各 30 回合与 jitter4 30 回合：0 过期拒收 / 0 无效拍 / 0 超期请求",
+    "RUA 门禁、独立观测验证与 0 派发拒绝（确定性单测 + 本地 Ollama smoke，执行器 / 观测为 fake）",
+    "阶段 NDJSON 可被 RoboTraceOpt 离线解析并保留缺失阶段（不补 0）",
+    "SkillRuntime 的 CUA/RUA 统一执行管理状态机（C++20 单线程 + FakeBackend，17 组 / 798 条 CHECK）",
+    "交错与受控扰动观察：ORT 线程 t1/t4/t8、8 个 yes 忙循环 CPU 竞争 smoke、ORT/Python 小规模交错 smoke（本地共享主机、小样本、非因果，不排名）",
+    "三库联动控制台：真实 Python RobotUseAgent（有界 scripted provider + 确定性 ConsoleWorld）→ 真实编译的 det C++ runner → 真实编译的 RoboTraceOpt CLI；5 个联动场景、CUA/RUA 队列用例、raw artifacts 与命令由 verify.py 和 Playwright 浏览器验收覆盖"
+  ],
+  "unverified": [
+    "Orin / aarch64 / TensorRT / ROS 2 / 真实相机 / dma-buf / CAN / 真机 / VLA",
+    "任务成功率、交接策略优劣、模型泛化与提议质量（同配置两批成功标记仅 27/30 一致）",
+    "受控性能 A/B（共享主机、无随机交错、无置信区间）",
+    "CUA 真实浏览器 / 桌面后端；真实 LLM / 机器人接入 SkillRuntime 与 Workbench 的联调（当前仅 scripted provider + 确定性 ConsoleWorld）",
+    "多线程 / 并发调用、跨进程去重、持久化、断电恢复、真实时钟抖动",
+    "RoboTraceOpt 因果归因、Perfetto UI 实际渲染、跨时钟域对时",
+    "任何未出现在归档原始文件里的数字或结论"
+  ],
+  "docLinks": [
+    {
+      "label": "真实本地模型 smoke 记录",
+      "href": "../../docs/experiments/rua-ollama-smoke-2026-12-17.md",
+      "note": "docs/experiments/rua-ollama-smoke-2026-12-17.md"
+    },
+    {
+      "label": "Robot-Use Agent 架构与失败关闭规则",
+      "href": "../../docs/architecture/robot-use-agent.md",
+      "note": "docs/architecture/robot-use-agent.md"
+    },
+    {
+      "label": "Workbench 策略故障矩阵实验",
+      "href": "../../docs/experiments/fault-matrix-2026-12-17.md",
+      "note": "docs/experiments/fault-matrix-2026-12-17.md"
+    },
+    {
+      "label": "Task Packet · rua-ollama-smoke",
+      "href": "../../docs/task_packets/rua-ollama-smoke.json",
+      "note": "docs/task_packets/rua-ollama-smoke.json"
+    },
+    {
+      "label": "Task Packet · 本页 rua-console-live-ui",
+      "href": "../../docs/task_packets/rua-console-live-ui.json",
+      "note": "docs/task_packets/rua-console-live-ui.json"
+    }
+  ],
+  "externalDocs": [
+    {
+      "label": "MuJoCo smoke 记录",
+      "path": "项目/det-embodied-rt/experiments/closed_loop/REAL-MUJOCO-SMOKE-2026-12-17.md"
+    },
+    {
+      "label": "Skill 统一执行协议",
+      "path": "项目/det-embodied-rt/docs/SKILL-PROTOCOL.md"
+    },
+    {
+      "label": "RoboTraceOpt Agent 阶段时间线",
+      "path": "项目/RoboTraceOpt-v3/docs/AGENT-TRACE.md"
+    },
+    {
+      "label": "Ollama smoke 原始结果",
+      "path": "项目/支撑资料/experiments/rua/ollama_smoke_2026-12-17/results.json"
+    },
+    {
+      "label": "MuJoCo 原始归档",
+      "path": "项目/支撑资料/experiments/closed_loop/real_mujoco_2026-12-17/"
+    }
+  ],
+  "reproduce": [
+    {
+      "label": "启动本地控制台（真实三库联动 API）",
+      "cmd": ".venv/bin/python apps/rua-console/serve.py --port 4173",
+      "note": "在 workbench-mobile-home-robot 仓库根执行；默认 127.0.0.1:4173，只用标准库 HTTP 服务，调用真实 Workbench Python / det C++ runner / RoboTrace CLI"
+    },
+    {
+      "label": "后端与 API 验收（5 场景 + 队列用例 + raw artifacts）",
+      "cmd": ".venv/bin/python apps/rua-console/verify.py",
+      "note": "在 workbench-mobile-home-robot 仓库根执行；会启动临时端口的真实服务"
+    },
+    {
+      "label": "浏览器验收（先启动 4180 端口的控制台）",
+      "cmd": "/tmp/ui-check-venv/bin/python apps/rua-console/tests/ui_acceptance.py --base-url http://127.0.0.1:4180",
+      "note": "需要 Playwright Chromium；逐项点击 5 场景 / 队列用例 / raw tabs / 复制 / 下载，并检查 0 console error、0 外部请求、390px 无横向溢出"
+    },
+    {
+      "label": "校验本页 Task Packet",
+      "cmd": "python3 tools/scripts/check_task_packet.py docs/task_packets/rua-console-live-ui.json",
+      "note": "在 workbench-mobile-home-robot 仓库根执行（需 jsonschema）"
+    },
+    {
+      "label": "校验 README 路径引用",
+      "cmd": "python3 tools/scripts/check_doc_references.py",
+      "note": "在 workbench-mobile-home-robot 仓库根执行"
+    },
+    {
+      "label": "SkillRuntime C++ 单测（已有构建）",
+      "cmd": "det-embodied-rt/build/test_skill_runtime",
+      "note": "在 项目/ 目录下执行；期望 17 groups / 798 CHECK / 0 failures（归档单测）"
+    },
+    {
+      "label": "RUA 确定性单测",
+      "cmd": ".venv/bin/python -m pytest tests/unit/test_robot_use_agent.py -q",
+      "note": "在 workbench-mobile-home-robot 仓库根执行"
+    }
+  ]
+}

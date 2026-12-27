@@ -1,0 +1,91 @@
+{
+  "issue": "rua-console-ui-2026-12-17",
+  "human_owner": "Quchaosheng",
+  "objective": "Ship a zero-dependency Chinese single-page product entry in apps/rua-console/: two genuinely interactive deterministic simulators (RUA task console with gated fault injection; CUA+RUA unified SkillRuntime), an evidence panel grounded in 2026-12-17 archived facts with explicit verified/unverified labels, a stdlib static server, Node built-in unit tests for pure state machines, and a README that states launch, verification and acceptance boundaries.",
+  "decision_supported": "Give users and interviewers one honest, hands-on entry to the Workbench RUA/CUA closed loop: the model only proposes, the gate owns dispatch, det-embodied-rt manages CUA/RUA execution through one SkillRequest to SkillResult protocol, and RoboTraceOpt records phase timelines without fabricating missing data.",
+  "allowed_paths": [
+    "apps/rua-console/**",
+    "docs/task_packets/rua-console-ui.json"
+  ],
+  "read_only_paths": [
+    "apps/dashboard/**",
+    "services/**",
+    "interfaces/**",
+    "docs/experiments/rua-ollama-smoke-2026-12-17.md",
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "docs/architecture/robot-use-agent.md",
+    "docs/task_packets/rua-first-slice.json",
+    "docs/task_packets/rua-phase-trace.json",
+    "docs/task_packets/rua-ollama-smoke.json"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "sim/**",
+    "Makefile",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "input_refs": [
+    "docs/experiments/rua-ollama-smoke-2026-12-17.md",
+    "docs/architecture/robot-use-agent.md",
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "docs/task_packets/rua-first-slice.json",
+    "docs/task_packets/rua-phase-trace.json",
+    "docs/task_packets/rua-ollama-smoke.json"
+  ],
+  "outputs": [
+    "apps/rua-console/index.html",
+    "apps/rua-console/styles.css",
+    "apps/rua-console/app.js",
+    "apps/rua-console/runtime.js",
+    "apps/rua-console/rua.js",
+    "apps/rua-console/data/evidence.json",
+    "apps/rua-console/data/evidence-fallback.js",
+    "apps/rua-console/serve.py",
+    "apps/rua-console/verify.py",
+    "apps/rua-console/tests/runtime.test.js",
+    "apps/rua-console/tests/rua.test.js",
+    "apps/rua-console/tests/evidence.test.js",
+    "apps/rua-console/tests/static.test.js",
+    "apps/rua-console/README.md"
+  ],
+  "acceptance": [
+    "RUA task console offers switchable scenarios (target on table, already in tray, target not visible, fault injection: wrong action proposal, model self-claimed completion), run/pause, single-step and reset, highlights observe to plan to validate to execute to verify, and visualizes table, gripper and tray state.",
+    "Fault-injection scenarios are rejected before execution and report 0 dispatch for the rejected step; RUA outcomes use the real vocabulary VERIFIED_COMPLETE, NO_PROGRESS and REJECTED with reasons and completed flag, and the page states it is a deterministic in-browser teaching simulation, not a real LLM or hardware.",
+    "SkillRuntime simulator in runtime.js implements the C++ protocol rules: shared capacity-3 queue, single in-flight slot, cross-domain request_id dedup, now >= deadline expiry, CancelRequested pending backend confirmation, report-driven terminal states, bounded history and event log.",
+    "Demo B can submit CUA and RUA skills, duplicate-submit, tick, advance the clock, cancel, send backend Completed/Failed/Canceled reports, reset, and one-click play a scripted story; CancelRequested never exposes a fake result and blocks the next dispatch until the backend confirms.",
+    "Evidence panel loads data/evidence.json with an identical embedded fallback and shows only archived 2026-12-17 facts (MuJoCo smoke and reference 3/3, 2x3 batches with 27/30 agreement, jitter4 320ms negative result, Ollama qwen3:0.6b table/tray/hidden, qwen2.5:0.5b negative control, RoboTraceOpt 17 events / 7 steps, SkillRuntime 17 groups / 798 CHECK); every card labels verified/unverified, local small sample and non-Orin boundaries.",
+    "node --check passes for every JavaScript file; node --test passes all pure-state-machine, evidence and static checks; serve.py is stdlib-only, defaults to 127.0.0.1:4173 and returns HTTP 200 for /, app.js, styles.css, runtime.js and data/evidence.json.",
+    "README records launch commands, test results, evidence sources and limits, the intended story structure, and honest browser acceptance boundaries; no external CDN, font, image or JS library is referenced."
+  ],
+  "commands": [
+    "python3 apps/rua-console/verify.py",
+    "python3 apps/rua-console/serve.py --port 4173",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/rua-console-ui.json",
+    "python3 -m json.tool apps/rua-console/data/evidence.json",
+    "grep -n \"prefers-reduced-motion\" apps/rua-console/styles.css",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "apps/rua-console/verify.py output: node --check all JS, node --test all tests, and HTTP smoke for /, /app.js, /styles.css, /runtime.js, /rua.js, /data/evidence.json, /data/evidence-fallback.js plus a relative docs link",
+    "Task Packet validation passed: docs/task_packets/rua-console-ui.json",
+    "apps/rua-console/tests/runtime.test.js covers submit/tick/report lifecycle, deadline boundary, bounded FIFO with CUA/RUA, CancelRequested confirmation, cancel delivery retry, late Completed/Failed, start rejection, duplicate window, history eviction, bounded events, ignored reports and the one-click demo flow",
+    "apps/rua-console/tests/rua.test.js covers the three environment scenarios, both fault injections with zero dispatch on the denied step, key-based phase states and real-record counter parity",
+    "apps/rua-console/tests/evidence.test.js checks embedded fallback equals data/evidence.json and required archived figures are present with scope tags",
+    "apps/rua-console/tests/static.test.js checks DOM ids referenced by app.js exist in index.html, no external resources, required scripts and relative doc links resolve on disk",
+    "README records the browser acceptance boundary and what was actually observed"
+  ],
+  "stop_conditions": [
+    "requires modifying apps/dashboard/**, services/**, interfaces/**, sim/**, robot/control/**, firmware/**, Makefile or existing README files",
+    "would need to claim real LLM, hardware, Orin, TensorRT, ROS 2 or real browser automation results from a simulator",
+    "would need an external CDN, web font, image host or third-party JavaScript library",
+    "would need to invent a number or conclusion not present in the archived 2026-12-17 evidence"
+  ],
+  "max_iterations": 3,
+  "risks_and_fallbacks": [
+    "both interactive simulators are deterministic in-browser teaching simulations implemented from the verified rules; they are not connected to any backend, real model or hardware",
+    "evidence cards are a static snapshot of local small-sample 2026-12-17 runs on macOS arm64 CPU; they are not Orin, not success-rate or performance estimates, and do not invent new measurements",
+    "if Node is not on PATH, verify.py resolves the bundled DSH runtime node or accepts --node; browser screenshot and interaction acceptance is recorded separately from pure Node and HTTP checks"
+  ]
+}

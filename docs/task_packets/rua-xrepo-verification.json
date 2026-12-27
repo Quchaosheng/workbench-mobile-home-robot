@@ -1,0 +1,49 @@
+{
+  "issue": "rua-xrepo-verification-2026-12-18",
+  "human_owner": "Quchaosheng",
+  "objective": "Close the verification items from the three-repo audit: cross-repository correlation test (Workbench -> det SkillRuntime -> RoboTrace Perfetto), long-run bounded-memory evidence for the det runner, and a deterministic fault-injection matrix for the live gate chain.",
+  "allowed_paths": [
+    "apps/rua-console/test_live_gate.py",
+    "apps/rua-console/test_memory_stability.py",
+    "apps/rua-console/test_fault_matrix.py",
+    "docs/task_packets/rua-xrepo-verification.json"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/agent_runtime/**",
+    "apps/rua-console/serve.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "cross-repository check joins Workbench steps, det dispatch_spans/events and RoboTrace Perfetto slices by run_id/action_id/request_id and verifies timestamps exactly",
+    "a 5000+ cycle persistent-runner run shows bounded results (<=16) and events (<=64) with no material peak-RSS growth over a short warm-up batch",
+    "the fault matrix covers inner failure, timeout with and without cancellation confirmation, runner SUBMIT refusal, and pre-gate rejection with both sides' outcomes asserted"
+  ],
+  "commands": [
+    "python apps/rua-console/test_live_gate.py",
+    "python apps/rua-console/test_memory_stability.py 20000",
+    "python apps/rua-console/test_fault_matrix.py",
+    "python apps/rua-console/verify.py"
+  ],
+  "evidence": [
+    "apps/rua-console/test_live_gate.py: 67 checks PASS",
+    "apps/rua-console/test_memory_stability.py 20000: PASS, peak RSS 1696 KiB for both 500 and 20000 cycles (0 KiB growth), max results 16, max events/cmd 2",
+    "apps/rua-console/test_fault_matrix.py: 11 checks PASS",
+    "apps/rua-console/verify.py: ALL PASS (89 passed, 0 failed)"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, libs/contracts/, sim/, robot/control/ or firmware/",
+    "would need a real robot, a real model or hardware to verify"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "RSS is the child peak resident set (getrusage RUSAGE_CHILDREN), not per-cycle sampling",
+    "all three scripts use deterministic fake worlds/providers; they do not claim real-world performance"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "issue": "rua-live-gate-2026-12-18",
+  "human_owner": "Quchaosheng",
+  "objective": "Add a live-dispatch gate adapter that makes the real det-embodied-rt SkillRuntime decide whether and when a Workbench action may start, while keeping the existing post-execution replay as the default console mode.",
+  "allowed_paths": [
+    "services/agent_runtime/workbench_agent_runtime/skill_runtime_gate.py",
+    "apps/rua-console/serve.py",
+    "apps/rua-console/README.md",
+    "apps/rua-console/test_live_gate.py",
+    "docs/task_packets/rua-live-gate.json"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "services/agent_runtime/workbench_agent_runtime/execution_controller.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "POST /api/run mode=live wraps the deterministic console world in SkillRuntimeGate backed by a real det_rt_skill_runner subprocess",
+    "a refused SUBMIT/TICK returns a fail-closed ActionResult and the inner adapter is never called",
+    "inner success/failure/cancel is reported back to the runtime as COMPLETED/FAILED/CANCELED so both sides agree",
+    "dispatch_spans record real monotonic timestamps of SUBMIT, Started, adapter and REPORT; replay remains the default and still labelled"
+  ],
+  "commands": [
+    "python apps/rua-console/test_live_gate.py",
+    "python apps/rua-console/verify.py",
+    "python -m pytest tests/unit/test_robot_use_agent.py tests/unit/test_execution_controller.py -q"
+  ],
+  "evidence": [
+    "apps/rua-console/test_live_gate.py: 34 checks PASS (real runner, deterministic fake world)",
+    "apps/rua-console/verify.py: ALL PASS (89 passed, 0 failed)",
+    "pytest: 104 passed"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, libs/contracts/, sim/, robot/control/ or firmware/",
+    "would need a real robot or LLM to claim live hardware behaviour"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "live mode has no cancellation/expiry control API; it only gates start and reports observed results",
+    "this is a local simulated world behind the real runtime, not real robot evidence"
+  ]
+}
