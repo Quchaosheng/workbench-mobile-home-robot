@@ -1,0 +1,1 @@
+{"camera_id":"camera-01","clock_id":"wall","pose_units":"m","revision":"cal-camera-01-pinhole-eye-in-hand-v1-4a71139d9ea3","rotation_xyzw":[-0.208009729,-0.058617804,0.012471778,0.976289076],"source_frame":"camera_optical","target_frame":"workbench","translation_m":[0.086124063,-0.2913803,-0.652748664]}
