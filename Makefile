@@ -8,7 +8,7 @@ PYTHON ?= python3
 	container-python-test container-sim-check container-mujoco-check container-hardware-doctor dma-test \
 	gpio-test container-gpu-matrix-check container-host-doctor container-dashboard-check \
 	container-project-check container-description-check property-gate mutation-gate quality-gates ready-gate lock-python lock-python-verify \
-	assurance-check \
+	assurance-check sim2real-reference-check \
 	branch-protection-check release-commit-check readiness-report-check phase-gates-check description-check
 
 # The root Python environment is installed from the hash-checked lock, not from
@@ -42,7 +42,7 @@ test:
 	$(PYTHON) -m pytest -v
 
 # Everything CI runs, in one command. Run this before opening a PR.
-check: lint test contract scenario-check scenario-conformance assurance-check run-identity-check run-provenance-check golden-check readiness-report-check phase-gates-check context-check property-gate mutation-gate demo-scripted demo-offline
+check: lint test contract scenario-check scenario-conformance assurance-check sim2real-reference-check run-identity-check run-provenance-check golden-check readiness-report-check phase-gates-check context-check property-gate mutation-gate demo-scripted demo-offline
 
 contract:
 	$(PYTHON) tools/scripts/validate_contracts.py
@@ -69,6 +69,15 @@ assurance-check:
 readiness-report-check:
 	$(PYTHON) tools/scripts/readiness_report.py --output docs/evaluation/readiness-report-v1.json
 	$(PYTHON) tools/scripts/check_readiness_report.py
+
+# Issue #592: each sim2real reference is either bound to a recomputable run
+# artifact (run, scenario, commit, rule) or an explicit GAP with a reason,
+# producer and owner. The matrix cannot drift from the artifacts it names and
+# an acceptance band cannot be widened. It runs in the existing hardware test
+# path and as part of `make check`; no new workflow is added.
+sim2real-reference-check:
+	$(PYTHON) hardware/validation/tools/recompute_sim_reference.py
+	$(PYTHON) -m pytest tests/hardware -k sim2real -v
 
 # Each multi-scenario delivery phase must prove itself before release notes may
 # call it complete (Issue #314). The status is generated, and the gate
