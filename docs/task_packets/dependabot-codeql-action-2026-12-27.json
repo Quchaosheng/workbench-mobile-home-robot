@@ -1,0 +1,43 @@
+{
+  "issue": "dependabot-codeql-action-2026-12-27",
+  "human_owner": "Quchaosheng",
+  "objective": "Accept the Dependabot github-actions bump of CodeQL init/analyze from v4.39.5 to v4.39.6 with pinned SHAs, and keep the PR reviewable by authorizing exactly its changed paths.",
+  "allowed_paths": [
+    ".github/workflows/security.yml",
+    "docs/task_packets/dependabot-codeql-action-2026-12-27.json"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "sim/**",
+    "robot/control/**",
+    "firmware/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "CodeQL init and analyze actions are pinned to the v4.39.6 SHA in security.yml",
+    "No other workflow behavior changes",
+    "Task Packet validation passes"
+  ],
+  "commands": [
+    "python tools/scripts/check_task_packet.py docs/task_packets/dependabot-codeql-action-2026-12-27.json",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "Task Packet validation output",
+    "git diff --stat output"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, sim/, robot/control/ or firmware/",
+    "workflow behavior would change beyond the version bump"
+  ],
+  "max_iterations": 1,
+  "risks_and_fallbacks": [
+    "Dependabot PR only updates pinned CodeQL action SHAs; if CI reports a broken action release, revert the bump"
+  ]
+}
