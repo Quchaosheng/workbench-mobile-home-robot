@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<!--
+  Four-module steer-drive controller for Revision D (Issue #540).
+
+  One chainable_controller_interface controller maps a bounded geometry_msgs/Twist
+  to the eight steering/drive interfaces revision_d_ros2_control.xacro exposes,
+  refuses a command it cannot satisfy, and integrates measured joint state into
+  wheel odometry plus odom -> base_footprint. It makes no localisation, mapping or
+  obstacle-avoidance claim; real hardware stays NOT_EXECUTED.
+-->
+<package format="3">
+  <name>workbench_mobile_base</name>
+  <version>0.1.0</version>
+  <description>
+    Chainable ros2_control steer-drive controller with a ROS-free kinematics and
+    odometry core for the Revision D four-module base. Refuses invalid commands,
+    speed above the configured bound and steering targets outside the limit; it
+    never clamps them.
+  </description>
+  <maintainer email="motion-owner@workbench-1.invalid">Motion Owner</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- Controller plugin. The ROS-free core and its tests build without these. -->
+  <depend>controller_interface</depend>
+  <depend>hardware_interface</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>realtime_tools</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>tf2_ros</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
