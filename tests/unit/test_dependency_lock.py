@@ -51,7 +51,22 @@ def _rewrite(tmp_path: Path, text: str, *, with_header: bool = False) -> Path:
 
 
 def test_the_committed_lock_passes_verification() -> None:
-    assert lock_tool.verify() == lock_tool.PASS
+    declared = lock_tool.parse_lock(LOCK).metadata["platform"]
+    host = lock_tool.target_platform()
+    # The committed lock targets the CI/container platform (cp312-manylinux_x86_64).
+    # On that host verify() must pass; on any other host it must refuse with
+    # platform_mismatch rather than silently passing.  The lock's own content is
+    # still verified against its declared platform below.
+    if declared == host:
+        assert lock_tool.verify() == lock_tool.PASS
+    else:
+        assert lock_tool.verify() == lock_tool.FAIL
+    findings = lock_tool.check_lock(
+        lock_tool.parse_lock(LOCK),
+        lock_tool.locked_requirements(),
+        expected_platform=declared,
+    )
+    assert findings == []
 
 
 def test_every_pinned_distribution_carries_a_hash(committed_lock: lock_tool.Lock) -> None:
@@ -69,12 +84,20 @@ def test_every_pinned_distribution_carries_a_hash(committed_lock: lock_tool.Lock
 def test_the_lock_header_declares_its_scope(committed_lock: lock_tool.Lock) -> None:
     assert committed_lock.metadata["schema"] == lock_tool.LOCK_SCHEMA_VERSION
     assert committed_lock.metadata["python"] == "3.12"
-    assert committed_lock.metadata["platform"] == lock_tool.target_platform()
+    # One lock may only target one explicit platform; both manylinux targets are
+    # supported by the tool, the committed file resolves one of them.
+    assert committed_lock.metadata["platform"] in {"cp312-manylinux_x86_64", "cp312-manylinux_aarch64"}
+    if committed_lock.metadata["platform"] == lock_tool.target_platform():
+        assert lock_tool.verify() == lock_tool.PASS
 
 
 def test_every_declared_requirement_is_covered_by_a_pin(committed_lock: lock_tool.Lock) -> None:
     requirements = lock_tool.locked_requirements()
-    findings = lock_tool.check_lock(committed_lock, requirements, expected_platform=lock_tool.target_platform())
+    findings = lock_tool.check_lock(
+        committed_lock,
+        requirements,
+        expected_platform=committed_lock.metadata.get("platform"),
+    )
 
     assert findings == []
     for name in lock_tool.requirement_names(requirements):

@@ -1,3 +1,4 @@
+from .agent_trace import AGENT_TRACE_PHASES, AgentTraceRecorder
 from .execution_controller import (
     ActionAdapter,
     ExecutionController,
@@ -12,7 +13,9 @@ from .local_model import (
     ModelProvider,
     OllamaModelProvider,
     RouteDecision,
+    ToolProposalProvider,
     build_local_model_plan,
+    tool_proposal_schema,
     validate_local_endpoint,
 )
 from .planner import (
@@ -41,9 +44,25 @@ from .post_action import (
     StepGateReport,
     build_post_action_loop,
 )
+from .robot_use_agent import (
+    EnvironmentObservation,
+    EnvironmentObserver,
+    ProposalRejected,
+    RobotUseAgent,
+    RuaOutcome,
+    RuaReasonCode,
+    RuaReport,
+    ToolStepRecord,
+    parse_tool_proposal,
+    verify_at_destination,
+)
 
 __all__ = [
+    "AGENT_TRACE_PHASES",
     "ActionAdapter",
+    "AgentTraceRecorder",
+    "EnvironmentObservation",
+    "EnvironmentObserver",
     "ExecutionController",
     "ExecutionReasonCode",
     "ExecutionReport",
@@ -63,10 +82,17 @@ __all__ = [
     "PostActionPolicy",
     "PostActionReport",
     "PostActionVerifier",
+    "ProposalRejected",
+    "RobotUseAgent",
     "RouteDecision",
+    "RuaOutcome",
+    "RuaReasonCode",
+    "RuaReport",
     "StepExecutionRecord",
     "StepGateReport",
     "StopRequestStatus",
+    "ToolProposalProvider",
+    "ToolStepRecord",
     "build_clear_workspace_plan",
     "build_inspection_plan",
     "build_kitting_plan",
@@ -77,5 +103,8 @@ __all__ = [
     "build_post_action_loop",
     "build_template_plan",
     "classify_template_task",
+    "parse_tool_proposal",
+    "tool_proposal_schema",
     "validate_local_endpoint",
+    "verify_at_destination",
 ]

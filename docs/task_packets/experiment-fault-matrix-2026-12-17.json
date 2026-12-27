@@ -1,0 +1,49 @@
+{
+  "issue": "experiment-fault-matrix-2026-12-17",
+  "human_owner": "Quchaosheng",
+  "objective": "Build a deterministic, stdlib-only policy fault-matrix experiment for Workbench reliability (5 faults x 20 seeds x 3 strategies + no-fault baseline) and record its software-model results with explicit evidence boundaries.",
+  "allowed_paths": [
+    "tools/scripts/fault_matrix.py",
+    "tests/unit/test_fault_matrix.py",
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "docs/task_packets/experiment-fault-matrix-2026-12-17.json"
+  ],
+  "read_only_paths": [
+    "services/agent_runtime/workbench_agent_runtime/post_action.py",
+    "services/agent_runtime/workbench_agent_runtime/recovery.py",
+    "services/world_model/workbench_world_model/verifier.py"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "fault matrix runs deterministically with stdlib Python only",
+    "300 fault episodes plus 60 no-fault baseline episodes are reported",
+    "false success, duplicate execution, recovery success, task completion, and recovery latency are reported per scenario and strategy",
+    "report explicitly states results are a software policy-model simulation, not Gazebo/MuJoCo/hardware evidence",
+    "tests pass without pytest (plain python3 execution)"
+  ],
+  "commands": [
+    "python3 tools/scripts/fault_matrix.py --out-dir /tmp/fault-matrix",
+    "python3 tests/unit/test_fault_matrix.py",
+    "python3 tools/scripts/check_context.py",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "tests/unit/test_fault_matrix.py output: ALL PASS (8 checks)",
+    "matrix stdout: faults=300 baseline=60 total=360"
+  ],
+  "stop_conditions": [
+    "requires changing interfaces/, robot/control/, firmware/, or sim/",
+    "would need to claim hardware or physics-simulator evidence",
+    "pydantic-dependent production runtime cannot be executed in the environment"
+  ],
+  "max_iterations": 3,
+  "risks_and_fallbacks": [
+    "software model is not the real Workbench runtime; keep scope labels explicit and leave real-simulator wiring as the next step"
+  ]
+}
