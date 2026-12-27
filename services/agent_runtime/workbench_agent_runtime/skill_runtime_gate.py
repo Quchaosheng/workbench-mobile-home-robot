@@ -11,14 +11,16 @@ adapter instance, closed in ``close()``):
     inner.dispatch(action) -> real execution
     REPORT -> Completed / Failed / Canceled with the observed outcome
 
-Timeout semantics (``async_dispatch=True``): the inner adapter runs in a worker
-thread bounded by ``timeout_ns``.  When the deadline hits first, the gate sends
-CANCEL and waits at most ``cancel_confirm_s``.  A worker thread having *ended*
-is not evidence of cancellation: the gate reads the ActionResult the inner
-adapter actually produced and reports that truth to the runtime (a late
-COMPLETED stays Completed and is flagged ``late`` on the span and evidence).
-Only a worker still running after the grace period is left without a terminal
-report (runtime stays CancelRequested, Workbench records timed_out).
+Timeout semantics (the default; ``async_dispatch=False`` is only for legacy
+synchronous adapters): the inner adapter runs in a worker thread bounded by
+``timeout_ns``.  When the deadline hits first, the gate sends CANCEL and waits
+at most ``cancel_confirm_s``.  A worker thread having *ended* is not evidence
+of cancellation: the gate reads the ActionResult the inner adapter actually
+produced and reports that truth to the runtime (a late COMPLETED stays
+Completed and is flagged ``late`` on the span and evidence).  A worker still
+running after the grace period is left without a terminal report (runtime
+stays CancelRequested, Workbench records timed_out); the gate then blocks
+further dispatches until that worker ends and the real result is reported.
 
 If the runtime refuses the request (Duplicate / Expired / QueueFull) or does not
 start it, the action is NOT dispatched and a fail-closed ActionResult is returned.
@@ -62,7 +64,7 @@ class SkillRuntimeGate:
         *,
         skill_ids: dict[str, int] | None = None,
         timeout_ns: int = 5_000_000_000,
-        async_dispatch: bool = False,
+        async_dispatch: bool = True,
         cancel_confirm_s: float = 0.5,
     ) -> None:
         if not callable(getattr(inner, "dispatch", None)):
@@ -72,6 +74,7 @@ class SkillRuntimeGate:
         self._timeout_ns = int(timeout_ns)
         self._cancel_confirm_s = float(cancel_confirm_s)
         self._async = {"enabled": True} if async_dispatch else None
+        self._blocked = False
         self._seq = 0
         self.identities: list[dict[str, object]] = []
         self.responses: list[dict[str, Any]] = []
@@ -119,6 +122,8 @@ class SkillRuntimeGate:
 
     def dispatch(self, action: Any) -> ActionResult:
         started_at = _iso_now()
+        if self._blocked:
+            return self._rejected(action, started_at, "blocked:unconfirmed-timeout")
         gateway_start_ns = time.monotonic_ns()
         deadline_ns = gateway_start_ns + self._timeout_ns
         request_id = self._seq + 1
@@ -269,7 +274,24 @@ class SkillRuntimeGate:
                 deadline_ns,
             )
         # No confirmation of stop: send no terminal report (runtime stays
-        # CancelRequested, fail-closed); Workbench records a timeout.
+        # CancelRequested, fail-closed); Workbench records a timeout.  The
+        # worker may still physically finish, so refuse any further dispatch
+        # until it ends and its real result has been reported to the runtime.
+        self._blocked = True
+        threading.Thread(
+            target=self._watch_timed_out_worker,
+            args=(
+                action,
+                request_id,
+                gateway_start_ns,
+                started_ns,
+                inner_start_ns,
+                worker,
+                box,
+                deadline_ns,
+            ),
+            daemon=True,
+        ).start()
         return ActionResult(
             result_id=f"gate-timeout-{request_id}",
             action_id=action.action_id,
@@ -281,6 +303,33 @@ class SkillRuntimeGate:
             ended_at=_iso_now(),
             evidence_refs=[f"det-skill:{request_id}:unconfirmed", f"cancel_status:{canceled.get('status')}"],
         )
+
+    def _watch_timed_out_worker(
+        self,
+        action: Any,
+        request_id: int,
+        gateway_start_ns: int,
+        started_ns: int,
+        inner_start_ns: int,
+        worker: threading.Thread,
+        box: dict[str, object],
+        deadline_ns: int,
+    ) -> None:
+        worker.join()
+        try:
+            self._settle(
+                action,
+                request_id,
+                gateway_start_ns,
+                started_ns,
+                inner_start_ns,
+                int(box.get("finished_ns", time.monotonic_ns())),
+                box,
+                deadline_ns,
+            )
+        except Exception:  # noqa: BLE001 - keep blocked if reporting fails
+            return
+        self._blocked = False
 
     def events(self) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []

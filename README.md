@@ -149,7 +149,7 @@ world, not Ollama or real robot hardware.
 
 ```bash
 .venv/bin/python apps/rua-console/serve.py --port 4173   # http://127.0.0.1:4173/
-.venv/bin/python apps/rua-console/verify.py              # 89 API/artifact/static checks
+.venv/bin/python apps/rua-console/verify.py              # 92 API/artifact/static checks
 ```
 
 Start with the repo `.venv` (Python 3.12 + pydantic); build det-embodied-rt and

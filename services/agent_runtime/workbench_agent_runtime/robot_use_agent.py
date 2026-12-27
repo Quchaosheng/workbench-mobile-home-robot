@@ -769,18 +769,21 @@ class RobotUseAgent:
     ) -> None:
         if run_id is None or self._trace_sink is None:
             return
-        self._trace_sink(
-            {
-                "run_id": run_id,
-                "step_id": step_id,
-                "action_id": action_id,
-                "observation_id": observation_id,
-                "phase": phase,
-                "ts_ns": ts_ns,
-                "end_ns": end_ns,
-                "pid": os.getpid(),
-            }
-        )
+        try:
+            self._trace_sink(
+                {
+                    "run_id": run_id,
+                    "step_id": step_id,
+                    "action_id": action_id,
+                    "observation_id": observation_id,
+                    "phase": phase,
+                    "ts_ns": ts_ns,
+                    "end_ns": end_ns,
+                    "pid": os.getpid(),
+                }
+            )
+        except Exception:  # noqa: BLE001 - optional tracing must not change execution
+            pass
 
     def _execute_with_dispatch_trace(
         self,
@@ -808,7 +811,11 @@ class RobotUseAgent:
         if run_id is None or self._trace_sink is None:
             return execution
         if isinstance(spans, list) and len(spans) > before:
-            span = spans[-1]
+            candidates = [span for span in spans[before:] if span.get("action_id") == action_id]
+            if not candidates:
+                self._emit_phase(run_id, step_id, action_id, observation_id, "execute", exec_start_ns, exec_end_ns)
+                return execution
+            span = candidates[-1]
             started_ns = int(span["runtime_started_ns"])
             adapter_started_ns = int(span["adapter_started_ns"])
             adapter_finished_ns = int(span["adapter_finished_ns"])

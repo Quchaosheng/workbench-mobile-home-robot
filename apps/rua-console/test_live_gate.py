@@ -258,7 +258,6 @@ def main() -> int:
             str(serve.DET_RUNNER),
             skill_ids=serve.SKILL_IDS,
             timeout_ns=timeout_ns,
-            async_dispatch=True,
             cancel_confirm_s=confirm_s,
         )
         reg = ToolRegistry()

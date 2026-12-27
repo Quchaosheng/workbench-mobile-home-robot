@@ -486,7 +486,7 @@ def _run_workbench(
     if live_runtime:
         if not (DET_RUNNER.is_file() and os.access(DET_RUNNER, os.X_OK)):
             raise RuntimeError(f"det skill runner missing: {DET_RUNNER} (run ./build.sh in det-embodied-rt)")
-        gate = SkillRuntimeGate(world, str(DET_RUNNER), skill_ids=SKILL_IDS)
+        gate = SkillRuntimeGate(world, str(DET_RUNNER), skill_ids=SKILL_IDS, async_dispatch=True)
     agent = RobotUseAgent(
         provider=provider,
         observer=world,
@@ -832,6 +832,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         self._send(status, body, "application/json; charset=utf-8")
 
     def _read_json(self) -> dict[str, Any]:
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            raise ValueError("Content-Type must be application/json")
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -873,6 +876,18 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        origin = self.headers.get("Origin")
+        if origin is not None:
+            parsed_origin = urlsplit(origin)
+            if (
+                parsed_origin.scheme not in ("http", "https")
+                or parsed_origin.netloc.lower() != (self.headers.get("Host") or "").lower()
+            ):
+                self._send_json(403, {"ok": False, "error": "cross-origin request rejected"})
+                return
+        if (self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
+            self._send_json(403, {"ok": False, "error": "cross-origin request rejected"})
+            return
         try:
             body = self._read_json()
         except ValueError as exc:

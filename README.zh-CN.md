@@ -125,7 +125,7 @@ scripted provider 与桌面世界，不调用真实 Ollama 或机器人硬件。
 
 ```bash
 .venv/bin/python apps/rua-console/serve.py --port 4173   # 打开 http://127.0.0.1:4173/
-.venv/bin/python apps/rua-console/verify.py              # 89 项 API/产物/静态路由验收
+.venv/bin/python apps/rua-console/verify.py              # 92 项 API/产物/静态路由验收
 ```
 
 请使用仓库 `.venv`（Python 3.12 + pydantic），并先在相邻仓库 det-embodied-rt 与 RoboTraceOpt 各运行一次 `bash build.sh`；详见控制台 README。

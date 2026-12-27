@@ -167,23 +167,38 @@ def main() -> int:
         [(st.execution_state, st.detail) for st in report.steps],
     )
     check(
-        "timeout unconfirmed: runtime CancelRequested, no result",
-        results == [] and "CancelRequested" in kinds and "CancelDelivered" in kinds,
+        "timeout unconfirmed: runtime was asked to cancel",
+        "CancelRequested" in kinds and "CancelDelivered" in kinds,
         (results, kinds),
     )
-    check("timeout unconfirmed: no REPORT sent", not any(c.startswith("REPORT ") for c in gate.commands), gate.commands)
-    # The action keeps running after the gate returned. It must not be reported
-    # retroactively: Workbench stays unconfirmed and det stays CancelRequested.
+    check(
+        "timeout unconfirmed: never reports a false CANCELED/Expired result",
+        all(r["state"] not in ("Canceled", "Expired") for r in results)
+        and not any(c.startswith("REPORT 1 CANCELED") for c in gate.commands),
+        (results, gate.commands),
+    )
+    # The action keeps running after the gate returned. While it runs, the gate
+    # must refuse further dispatches. If the gate is still open when the worker
+    # ends, the late COMPLETED result may be reported truthfully; if the run has
+    # already closed the gate, no REPORT is sent.
     time.sleep(0.35)
     check(
-        "timeout unconfirmed: late finish moves the object but sends no REPORT",
-        "grasp" in world.actions and not any(c.startswith("REPORT ") for c in gate.commands),
+        "timeout unconfirmed: no concurrent second dispatch",
+        world.actions == ["grasp"] and sum(c.startswith("SUBMIT ") for c in gate.commands) == 1,
         (world.actions, gate.commands),
     )
     check(
-        "timeout unconfirmed: still no terminal runtime result after late finish",
-        gate.responses[-1]["results"] == [] and gate.spans == [],
-        (gate.responses[-1]["results"], gate.spans),
+        "timeout unconfirmed: late finish is never reported as CANCELED/Expired",
+        all(c.startswith("REPORT 1 COMPLETED 0 ") for c in gate.commands if c.startswith("REPORT "))
+        and all(
+            r["state"] not in ("Canceled", "Expired") for r in (gate.responses[-1]["results"] if gate.responses else [])
+        ),
+        (gate.commands, gate.responses[-1]["results"] if gate.responses else []),
+    )
+    check(
+        "timeout unconfirmed: Workbench stays unconfirmed after late finish",
+        not report.completed,
+        report.outcome.value,
     )
 
     # 3) deadline hits, CANCEL is sent, and the inner action ends during the grace

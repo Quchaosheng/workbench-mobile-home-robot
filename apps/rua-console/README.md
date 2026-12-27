@@ -94,7 +94,7 @@ apps/rua-console/serve.py (stdlib HTTP；Workbench Python 包)
 - `GET /api/health`：Python/Workbench 导入状态、det runner 路径与可执行性、RoboTrace CLI 路径与可执行性。
 - `GET /api/evidence`：返回 `data/evidence.json`（本地归档实验快照）。
 - `POST /api/run`：运行一个 Workbench scenario，随后把 Workbench 实际派发的每个动作**事后回放**成 `RUA` `SkillRequest` 交给 det C++ runner，再把 Workbench trace 交给 RoboTrace CLI；返回 `workbench / runtime / robotrace / commands / artifacts`。回放模式下响应带 `execution_mode=replay`、`runtime.mode=replay`、`runtime.synthetic_timestamps=true`；det 侧时间戳是合成单调时间，不管理真实动作，成功动作映射 `COMPLETED 0`，失败映射 `FAILED 1`（`cancelled` 映射 `CANCELED 1`），与 Workbench 侧结论保持一致。
-- `POST /api/run {"scenario": "...", "mode": "live"}`：**受控实时门禁**。`RobotUseAgent` 的 adapter 换成 `SkillRuntimeGate`（`services/agent_runtime/workbench_agent_runtime/skill_runtime_gate.py`），由一个常驻 `det_rt_skill_runner` 子进程在动作真正派发**之前**受理 `SUBMIT`/`TICK`，运行时拒绝或未进入 Running 时内层执行器不会被调用；内层返回后按观测结果 `REPORT COMPLETED/FAILED/CANCELED`。响应带 `execution_mode=live`、`runtime.mode=live`、`runtime.synthetic_timestamps=false`、`runtime.command_lines`、`runtime.dispatch_spans`（真实 `time.monotonic_ns` 的 SUBMIT→Started→adapter→REPORT 分段），每个 Workbench step 带 `skill_request_id`。默认仍为 `replay`。实时模式不提供外部取消/过期控制 API，但 `SkillRuntimeGate(..., async_dispatch=True, timeout_ns=..., cancel_confirm_s=...)` 会让内层 dispatch 在带期限的等待下运行：到期时发 `CANCEL` 并在 `cancel_confirm_s` 内等待：线程结束不等于动作已取消，门禁读取内层实际返回的 `ActionResult` 如实上报——迟到的成功仍是 `REPORT COMPLETED`（运行时 `Completed`，保留 `cancel_cause=Deadline`，span 标 `late: true`），迟到失败/异常上报 `FAILED`；只有内层自己返回 `canceled` 才 `REPORT CANCELED`（运行时 `Expired(Deadline)`、Workbench `cancelled`）。宽限期后仍在运行则不发明终态（运行时停在 `CancelRequested`，Workbench `timed_out`）。`wrong_action`/`claim` 在到达运行时之前就被 Workbench 门禁拒绝（0 个请求）。
+- `POST /api/run {"scenario": "...", "mode": "live"}`：**受控实时门禁**。`RobotUseAgent` 的 adapter 换成 `SkillRuntimeGate`（`services/agent_runtime/workbench_agent_runtime/skill_runtime_gate.py`），由一个常驻 `det_rt_skill_runner` 子进程在动作真正派发**之前**受理 `SUBMIT`/`TICK`，运行时拒绝或未进入 Running 时内层执行器不会被调用；内层返回后按观测结果 `REPORT COMPLETED/FAILED/CANCELED`。响应带 `execution_mode=live`、`runtime.mode=live`、`runtime.synthetic_timestamps=false`、`runtime.command_lines`、`runtime.dispatch_spans`（真实 `time.monotonic_ns` 的 SUBMIT→Started→adapter→REPORT 分段），每个 Workbench step 带 `skill_request_id`。默认仍为 `replay`。实时模式不提供外部取消/过期控制 API，但 `SkillRuntimeGate` 默认 `async_dispatch=True`；配合 `timeout_ns` / `cancel_confirm_s` 会让内层 dispatch 在带期限的等待下运行：到期时发 `CANCEL` 并在 `cancel_confirm_s` 内等待：线程结束不等于动作已取消，门禁读取内层实际返回的 `ActionResult` 如实上报——迟到的成功仍是 `REPORT COMPLETED`（运行时 `Completed`，保留 `cancel_cause=Deadline`，span 标 `late: true`），迟到失败/异常上报 `FAILED`；只有内层自己返回 `canceled` 才 `REPORT CANCELED`（运行时 `Expired(Deadline)`、Workbench `cancelled`）。宽限期后仍在运行则不发明终态（运行时停在 `CancelRequested`，Workbench `timed_out`），且门禁会阻塞后续派发直到该 worker 结束并如实上报真实结果，避免同一 adapter 上的并发动作。`wrong_action`/`claim` 在到达运行时之前就被 Workbench 门禁拒绝（0 个请求）。
 - `POST /api/runtime/run`：只运行 det C++ 运行时的 CUA/RUA 队列用例。
 - 静态资源：`/`、`app.js`、`styles.css`、`data/evidence.json`，及 Workbench `docs/` 的只读回退（供页面链接打开）。隐藏文件、`..` 穿越与仓库其他目录返回 404。
 
@@ -114,7 +114,7 @@ apps/rua-console/serve.py (stdlib HTTP；Workbench Python 包)
 
 ```bash
 cd 项目/workbench-mobile-home-robot
-.venv/bin/python apps/rua-console/verify.py          # 开发联动验收 89 项
+.venv/bin/python apps/rua-console/verify.py          # 开发联动验收 92 项
 .venv/bin/python apps/rua-console/production_gate.py # 16 项门禁断言：原型可见、生产模式被拒
 ```
 
@@ -125,7 +125,7 @@ cd 项目/workbench-mobile-home-robot
 .venv/bin/python apps/rua-console/verify.py
 ```
 
-2026-12-17 实测：**89 项通过，0 失败**。覆盖真实 HTTP 服务与五个 scenario（`table` → `VERIFIED_COMPLETE`、`grasp→place`、det 2 个 Completed、RoboTrace 12 事件/5 step；`tray` → 0 步；`hidden` → `NO_PROGRESS`、1 个 observe；`wrong_action` → `PRECONDITION_FAILED`、0 派发；`claim` → `MODEL_COMPLETION_CLAIM_REJECTED`、0 派发）、CUA/RUA 队列用例的终态与事件、raw artifact、未知场景 400、静态路由 200/404、`node --check app.js`、零外部 URL 依赖。
+2026-12-17 实测：**92 项通过，0 失败**。覆盖真实 HTTP 服务与五个 scenario（`table` → `VERIFIED_COMPLETE`、`grasp→place`、det 2 个 Completed、RoboTrace 12 事件/5 step；`tray` → 0 步；`hidden` → `NO_PROGRESS`、1 个 observe；`wrong_action` → `PRECONDITION_FAILED`、0 派发；`claim` → `MODEL_COMPLETION_CLAIM_REJECTED`、0 派发）、CUA/RUA 队列用例的终态与事件、raw artifact、未知场景 400、静态路由 200/404、`node --check app.js`、零外部 URL 依赖，以及非 JSON Content-Type 400、跨源 Origin 403、`Sec-Fetch-Site: cross-site` 403。
 
 浏览器验收（Playwright Chromium headless，2026-12-17）：五个场景与队列用例均通过点击触发真实 API 并更新页面；raw 标签切换、复制与下载可用；console/page error 为 0、外部请求为 0、390px 无横向溢出。截图：
 

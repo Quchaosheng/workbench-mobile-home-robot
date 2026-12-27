@@ -54,6 +54,15 @@ def request(base: str, path: str, *, method: str = "GET", payload: object | None
         return exc.code, exc.read()
 
 
+def raw_post(base: str, path: str, data: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
+    req = urllib.request.Request(base + path, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
 def get_json(base: str, path: str) -> tuple[int, dict]:
     status, body = request(base, path)
     try:
@@ -283,6 +292,15 @@ def main() -> int:
         )
         code, _ = post_json(base, "/api/nope", {})
         check("unknown POST -> 404", code == 404)
+        body = json.dumps({"scenario": "table"}).encode("utf-8")
+        code, _ = raw_post(base, "/api/run", body, {"Content-Type": "text/plain"})
+        check("POST non-JSON Content-Type -> 400", code == 400)
+        code, _ = raw_post(
+            base, "/api/run", body, {"Content-Type": "application/json", "Origin": "https://evil.example"}
+        )
+        check("POST cross-origin -> 403", code == 403)
+        code, _ = raw_post(base, "/api/run", body, {"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"})
+        check("POST cross-site fetch metadata -> 403", code == 403)
 
         node = find_node()
         app_js = APP_DIR / "app.js"
