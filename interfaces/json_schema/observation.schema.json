@@ -12,7 +12,7 @@
     "entity_type": {"type": "string"},
     "pose": {"$ref": "pose.schema.json"},
     "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-    "detector": {"enum": ["apriltag", "colour_threshold", "mock"]},
+    "detector": {"enum": ["apriltag", "colour_threshold", "mock", "open_vocabulary"]},
     "hamming": {"type": ["integer", "null"], "minimum": 0},
     "decision_margin": {"type": ["number", "null"]},
     "observed_at": {"type": "string"},
@@ -246,6 +246,19 @@
         "properties": {"attributes_schema_version": {"const": "observed-attributes-v1"}}
       },
       "then": {"required": ["attribute_metadata"]}
+    },
+    {
+      "if": {
+        "required": ["detector"],
+        "properties": {"detector": {"const": "open_vocabulary"}}
+      },
+      "then": {
+        "required": ["source"],
+        "properties": {
+          "source": {"type": "string", "minLength": 1, "pattern": ".*\\S.*"},
+          "confidence": {"type": "number", "exclusiveMaximum": 1}
+        }
+      }
     }
   ]
 }

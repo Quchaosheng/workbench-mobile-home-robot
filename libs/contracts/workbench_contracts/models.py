@@ -241,6 +241,7 @@ class Detector(StrEnum):
     APRILTAG = "apriltag"
     COLOUR_THRESHOLD = "colour_threshold"
     MOCK = "mock"
+    OPEN_VOCABULARY = "open_vocabulary"
 
 
 class Observation(_CanonicalRuntimeModel):
@@ -360,6 +361,16 @@ class Observation(_CanonicalRuntimeModel):
                 require_complete=True,
                 expected_clock_id=self.clock_id,
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_open_vocabulary_evidence(self) -> "Observation":
+        """An open-vocabulary detection cannot claim a named source or certainty it lacks."""
+        if self.detector is Detector.OPEN_VOCABULARY:
+            if not self.source.strip():
+                raise ValueError("open_vocabulary observations require a non-empty source naming the model")
+            if self.confidence >= 1.0:
+                raise ValueError("open_vocabulary observations require confidence strictly below 1.0")
         return self
 
 

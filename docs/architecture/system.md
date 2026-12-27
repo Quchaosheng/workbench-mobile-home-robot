@@ -23,7 +23,13 @@ emit the `TaskGraph`. A model response never becomes a joint, velocity, firmware
 
 ## Critical flow
 
-1. Perception emits an `Observation` with frame, confidence and source.
+1. Perception emits an `Observation` with frame, confidence and source. An
+   `open_vocabulary` observation names the model it came from in `source` and
+   carries `confidence` strictly below 1.0: an open class vocabulary cannot
+   justify certainty about an object's identity. It may report
+   `attributes.identity: unresolved` and let the verifier conclude
+   `insufficient_evidence` instead of guessing; see
+   [World model algorithms](../algorithms/world-model.md#open-vocabulary-detections).
 2. World Model records a `WorldEvent`, applies the deterministic reducer and exposes `WorldState`.
 3. Agent Runtime emits a typed semantic action from a `TaskGraph`.
 4. Motion returns `ActionResult` with evidence references.

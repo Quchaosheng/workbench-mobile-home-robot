@@ -1,0 +1,81 @@
+{
+  "issue": 599,
+  "human_owner": "Quchaosheng",
+  "objective": "DRAFT ONLY — add the additive open_vocabulary value to Observation.detector in the JSON Schema, the Pydantic Detector enum and an example, and enforce a named model source plus confidence strictly below 1.0 for that detector. This touches interfaces/ and requires three independent human approvals before merge; it must not be merged automatically.",
+  "decision_supported": "Does an open-vocabulary detection have a contract representation that records the model that produced it and refuses certainty about an identity the vocabulary cannot support?",
+  "allowed_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "docs/architecture/**",
+    "docs/algorithms/**",
+    "docs/context/**",
+    "tests/contract/**",
+    "docs/task_packets/**"
+  ],
+  "read_only_paths": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "services/perception/**",
+    "services/world_model/**",
+    "tools/scripts/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "docs/project-management/**"
+  ],
+  "input_refs": [
+    "interfaces/json_schema/observation.schema.json",
+    "interfaces/examples/observation-red-block.json",
+    "libs/contracts/workbench_contracts/models.py",
+    "docs/algorithms/world-model.md",
+    "docs/architecture/system.md",
+    "AGENTS.md"
+  ],
+  "outputs": [
+    "interfaces/json_schema/observation.schema.json",
+    "interfaces/examples/observation-open-vocabulary.json",
+    "libs/contracts/workbench_contracts/models.py",
+    "docs/algorithms/world-model.md",
+    "docs/architecture/system.md",
+    "docs/context/GLOSSARY.md",
+    "tests/contract/test_open_vocabulary_contract.py"
+  ],
+  "acceptance": [
+    "Detector gains exactly one additive value, open_vocabulary, spelled identically in the JSON Schema enum, the Pydantic Detector enum and the committed example; apriltag, colour_threshold and mock are unchanged.",
+    "An open_vocabulary Observation requires a present, non-blank source naming the model, and requires confidence strictly below 1.0; the blank-source case is enforced by the schema conditional and fails if that block is removed.",
+    "An open_vocabulary observation missing its source or with confidence 1.0 is rejected by make contract and by a unit test, not by reviewer inspection.",
+    "Existing examples and all committed observations deserialise unchanged; no frozen fixture needed editing.",
+    "The change is recorded in the contract documentation (system architecture, world-model algorithms and glossary) that moves with the schema and the model.",
+    "This Task Packet is marked DRAFT; three independent human approvals and notification of the producer and every consumer are required before merge and are not claimed here."
+  ],
+  "commands": [
+    "python3 tools/scripts/validate_contracts.py",
+    "python3 -m pytest tests/contract -q",
+    "python3 -m pytest tests/unit/test_contract_coverage.py tests/unit/test_contract_strictness.py tests/unit/test_observed_attributes.py tests/unit/test_world_event_payloads.py -q",
+    "python3 -m ruff check libs/contracts/workbench_contracts/models.py tests/contract/test_open_vocabulary_contract.py",
+    "python3 -m ruff format --check libs/contracts/workbench_contracts/models.py tests/contract/test_open_vocabulary_contract.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/wb-perception-599-open-vocabulary-contract-draft.json",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "validate_contracts.py PASS before and after the additive change",
+    "pytest tests/contract: six tests pass, covering the additive enum spelling, the example, blank/missing source refusals and confidence 1.0 refusal",
+    "pytest contract coverage/strictness/observed-attributes/world-event payload suites: unchanged pass",
+    "The DRAFT Task Packet validation output",
+    "Three independent human approvals attached to the pull request — NOT YET OBTAINED"
+  ],
+  "stop_conditions": [
+    "Merge is blocked until three independent human approvals are obtained and the affected producer (Perception) and every consumer are notified; the root agent must not merge this branch automatically.",
+    "Stop if the work would require changing a required field or the attribute vocabulary; this is additive only.",
+    "Do not use this branch as the base for #546 until the contract decision is approved; #546 stays blocked on it."
+  ],
+  "max_iterations": 2,
+  "data_classification": "Repository-local JSON Schema, Python and Markdown; no credentials or personal data.",
+  "model_policy": "Deterministic schema and Pydantic validation with jsonschema and pytest; no model inference or network access.",
+  "risks_and_fallbacks": [
+    "Any committed consumer that switches exhaustively over Detector must be updated; no such switch was found in the repository, but consumers outside this repository are unknown, which is why three approvals and consumer notification are required.",
+    "Rollback is a revert of the four schema/model/example/doc files together; because the change is additive, existing observations remain valid on either side.",
+    "The branch is a draft prepared for review; it is not part of the mergeable perception backlog slice."
+  ]
+}

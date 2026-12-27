@@ -1,0 +1,40 @@
+{
+  "observation_id": "obs-open-vocabulary-001",
+  "run_id": "run-2026-12-01-001",
+  "entity_id": "mug-detection-0001",
+  "entity_type": "mug",
+  "pose": {
+    "frame_id": "camera_optical",
+    "position": {"x": 0.21, "y": -0.08, "z": 0.64},
+    "orientation": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
+  },
+  "confidence": 0.72,
+  "detector": "open_vocabulary",
+  "hamming": null,
+  "decision_margin": null,
+  "observed_at": "2026-12-01T00:00:00.010000Z",
+  "clock_id": "monotonic",
+  "source": "model://owlv2-base-patch16-ensemble",
+  "evidence_refs": ["frame://camera-01/000000?driver_timestamp_ns=1796083200000000000&driver_clock=wall"],
+  "attributes": {"presence": "present", "identity": "unresolved"},
+  "attributes_mode": "complete",
+  "attributes_schema_version": "observed-attributes-v1",
+  "attribute_metadata": {
+    "presence": {
+      "observed_at": "2026-12-01T00:00:00.010000Z",
+      "confidence": 0.72,
+      "evidence_refs": ["frame://camera-01/000000?driver_timestamp_ns=1796083200000000000&driver_clock=wall"],
+      "belief": "observed",
+      "clock_id": "monotonic",
+      "source": "model://owlv2-base-patch16-ensemble"
+    },
+    "identity": {
+      "observed_at": "2026-12-01T00:00:00.010000Z",
+      "confidence": 0.72,
+      "evidence_refs": ["frame://camera-01/000000?driver_timestamp_ns=1796083200000000000&driver_clock=wall"],
+      "belief": "observed",
+      "clock_id": "monotonic",
+      "source": "model://owlv2-base-patch16-ensemble"
+    }
+  }
+}

@@ -419,6 +419,40 @@ for that reason.
 
 ---
 
+## Open-vocabulary detections
+
+A household object — a parcel, a bag, a dish rack — is not an AprilTag and has
+no colour threshold that identifies it. `Observation.detector` therefore has
+one additive value beyond `apriltag`, `colour_threshold` and `mock`:
+`open_vocabulary`. It is the same spelling in
+`interfaces/json_schema/observation.schema.json`, the Pydantic `Detector` enum
+and the committed example, and the three older values are unchanged.
+
+The contract refuses two claims an open-vocabulary detector cannot support:
+
+| Claim | Why it is refused |
+|---|---|
+| no named `source` (or blank) | an unlabelled class score is not evidence; `source` must name the model, e.g. `model://owlv2-base-patch16-ensemble` |
+| `confidence == 1.0` (or higher) | an open vocabulary is inherently uncertain about object identity; confidence must be strictly below 1.0 |
+
+Identity is allowed to stay open. The example reports
+`attributes.identity: "unresolved"` with `belief: observed`: the object's
+presence here is observed, its identity is not resolved. `insufficient_evidence`
+is then a legitimate verifier conclusion, produced by a real detector rather
+than by withholding a fixture observation.
+
+An open-vocabulary observation still needs a stable `entity_id` before the
+reducer can key an entity by it; bounded data association proposes that id from
+spatial gating, class agreement and the aged-out rule above. A refused
+association is visible to the caller rather than merged silently.
+
+Changing this enum value is a contract change: under `AGENTS.md` it needs three
+independent human approvals, the schema and the Pydantic model move in one
+pull request, and `make contract` must pass. Perceptions producers must not
+label an `open_vocabulary` result `apriltag`, `colour_threshold` or `mock`.
+
+---
+
 ## Invariants
 
 1. **Only this module decides task completion.** No other module may assert
