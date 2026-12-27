@@ -114,6 +114,9 @@ def test_markdown_report_marks_scope_limit() -> None:
     assert "软件策略模型" in markdown
     assert "不是 Gazebo/MuJoCo" in markdown
     assert "workbench" in markdown
+    # 恢复时延是条件均值：必须明确它只统计已恢复回合，不能冒充全体可恢复回合。
+    assert "已恢复回合平均 ms" in markdown
+    assert "只在 `recovered=True` 的回合上求均值" in markdown
 
 
 def _main() -> int:

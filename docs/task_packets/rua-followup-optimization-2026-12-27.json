@@ -1,0 +1,54 @@
+{
+  "issue": "rua-followup-optimization-2026-12-27",
+  "human_owner": "Quchaosheng",
+  "objective": "Close the deferred Robot-Use Agent review follow-ups: optional trace sinks must never abort a run, and the fault-matrix recovery latency must be labelled as conditional on recovery.",
+  "allowed_paths": [
+    "docs/experiments/fault-matrix-2026-12-17.md",
+    "docs/task_packets/rua-followup-optimization-2026-12-27.json",
+    "services/agent_runtime/workbench_agent_runtime/robot_use_agent.py",
+    "tests/unit/test_fault_matrix.py",
+    "tests/unit/test_robot_use_agent.py",
+    "tools/scripts/fault_matrix.py"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "sim/**",
+    "robot/control/**",
+    "firmware/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "A trace_sink that raises does not change the Robot-Use Agent outcome or propagate out of run()",
+    "Every phase span is emitted through the exception-isolating helper; observe/verify/plan/validate/execute phases all remain optional observability",
+    "The fault-matrix Markdown labels mean_recovery_latency_ms as a mean over recovered episodes only and says it is not a mean over all recoverable episodes",
+    "Unit tests cover the raising trace sink and the clarified report wording"
+  ],
+  "commands": [
+    "python -m pytest tests/unit/test_robot_use_agent.py tests/unit/test_fault_matrix.py -q",
+    "python tools/scripts/check_task_packet.py docs/task_packets/rua-followup-optimization-2026-12-27.json",
+    "python tools/scripts/fault_matrix.py --seeds 2",
+    "git diff --stat"
+  ],
+  "evidence": [
+    "pytest output for test_robot_use_agent.py and test_fault_matrix.py",
+    "Task Packet validation passed",
+    "fault_matrix.py --seeds 2 output",
+    "git diff --stat"
+  ],
+  "stop_conditions": [
+    "requires changing robot/control/, firmware/, interfaces/ or sim/",
+    "requires a real LLM, simulator, robot or hardware to claim acceptance",
+    "test dependencies cannot be installed or the bounded checks cannot run"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "The fault matrix remains a deterministic software policy model, not hardware or simulator evidence",
+    "The trace sink stays optional observability; dropping its events on error is intentional and tested"
+  ]
+}
