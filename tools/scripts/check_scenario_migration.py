@@ -15,6 +15,12 @@ The rules live in ``workbench.kernel.scenario_migration`` so the gate and the
 tests enforce one migration table rather than two. This script is only the
 command-line reader.
 
+Issue #595 adds one more finding to those rules: the announced removal release
+is compared with ``[project].version`` in ``pyproject.toml``. A deprecation
+window that the project has already moved past fails here instead of printing a
+green "removed in <release>" line, so the legacy ``task_id`` bridge cannot slip
+another release unnoticed.
+
 It reports the same three outcomes as the other quality gates here: ``0 PASS``,
 ``1 FAIL`` and ``2 INCOMPLETE``. INCOMPLETE is separate because a gate that
 reports FAIL when it could not read its own registry trains reviewers to ignore
@@ -75,8 +81,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{finding['code']} {finding['path']}: {finding['detail']}", file=sys.stderr)
     print(
         f"{'PASS' if report['ok'] else 'FAIL'}: {len(families)} task famil(ies) "
-        f"({registered} registered) migrated; legacy entry points deprecated in {report['deprecation_release']}"
+        f"({registered} registered) migrated; legacy entry points scheduled for removal in "
+        f"{report['deprecation_release']} (project version {report['current_release']})"
     )
+    if report.get("deprecation_overdue"):
+        print(
+            f"DEPRECATION OVERDUE: the legacy task_id entry point is still present after "
+            f"{report['deprecation_release']} (project version {report['current_release']})",
+            file=sys.stderr,
+        )
     return PASS if report["ok"] else FAIL
 
 

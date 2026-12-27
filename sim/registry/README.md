@@ -37,8 +37,58 @@ change what its frozen fixtures mean, and adding a manifest here without a legac
 entry point fails.
 
 The `task_id` key is the backward-compatible bridge. It is deprecated in favour
-of the scenario identity, resolves through the registry, and is scheduled for
-removal in v0.4; the registry identity became authoritative in v0.3.
+of the scenario identity and resolves through the registry. The registry identity
+became authoritative in `v0.3`.
+
+## Deprecation window for the `task_id` bridge (Issue #595)
+
+The removal window is **`v2.1.0`**, the next minor release on the current product
+version line (`pyproject.toml` `[project].version` is `2.0.0`). Until then the
+bridge resolves exactly as before; this section records a decision, it does not
+claim the removal has happened.
+
+### Why the date moved from `v0.4`
+
+The original window named `v0.4`, which never existed as a released version: the
+product line went `v0.1.0` .. `v1.1.0` and then `v2.0.0`. The gate therefore kept
+printing "deprecated in v0.4" in green while the legacy entry point survived two
+major versions past its own deadline.
+
+The removal is not a one-line edit, and doing it silently would break gates that
+depend on the corpus:
+
+- `sim/scenarios/frozen/` and `sim/scenarios/expanded/` still hold 36 manifests on
+  the legacy shape (`seed`, `fault_type`, `scene_variant`, `oracle_allowed`), and
+  `make golden-check` and the nightly regression reference them;
+- moving those manifests to the registry shape means preserving every seed, fault
+  type and label distribution exactly, with `make scenario-check` proving it, or
+  archiving the frozen set with a note naming which gate now serves its coverage;
+- the bridge is also read by `sim_cli.py` run identity resolution, the backend read
+  model and the migration join, so all of them must stop resolving `task_id` in the
+  same reviewed change.
+
+`v2.0.0` shipped with the bridge still present, explicitly past its original
+window. `v2.1.0` is the committed removal target; no later date is implied, and
+another slip has to be an explicit edit to this section and to
+`LEGACY_DEPRECATION_RELEASE`.
+
+### What the gate enforces
+
+`check_scenario_migration.py` reads `[project].version` from `pyproject.toml` and
+compares it with `LEGACY_DEPRECATION_RELEASE` in
+`libs/kernel/workbench/kernel/scenario_migration.py`. When the announced removal
+release is lower than the project version it exits `FAIL` with
+`SCENARIO_MIGRATION_DEPRECATION_OVERDUE`; the CLI prints the same finding rather
+than a green "removed in ..." line. Bumping the project version past `v2.1.0`
+without removing or migrating the entry points turns the gate red.
+
+```bash
+python3 tools/scripts/check_scenario_migration.py
+python3 tools/scripts/sim_cli.py migration
+```
+
+The guard is a failure check, not evidence of removal: it proves the deadline is
+still on the real version line and has not been bypassed, and nothing more.
 
 Adding a manifest here does not change any frozen fixture, seed or hash.
 
