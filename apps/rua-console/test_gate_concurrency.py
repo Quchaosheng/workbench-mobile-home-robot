@@ -107,7 +107,10 @@ def test_watcher_settles_while_caller_polls_and_dispatches() -> None:
     try:
         timed_out = gate.dispatch(action("a-timeout"))
         check("timeout result is unconfirmed", timed_out.device_state is serve.DeviceState.UNCONFIRMED, timed_out)
-        check("timeout result carries cancel_status", any(r.startswith("cancel_status:") for r in timed_out.evidence_refs))
+        check(
+            "timeout result carries cancel_status",
+            any(r.startswith("cancel_status:") for r in timed_out.evidence_refs),
+        )
 
         # Watcher is still waiting on the 0.35 s worker: hammer events() from
         # another thread while the main thread dispatches and reads events.
@@ -175,7 +178,15 @@ def test_concurrent_dispatch_threads() -> None:
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
 
-        threads = [threading.Thread(target=worker, args=(i,), name=f"gate-concurrency-caller-{i}", daemon=True) for i in range(4)]
+        threads = [
+            threading.Thread(
+                target=worker,
+                args=(i,),
+                name=f"gate-concurrency-caller-{i}",
+                daemon=True,
+            )
+            for i in range(4)
+        ]
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -185,8 +196,16 @@ def test_concurrent_dispatch_threads() -> None:
         check("every call produced a result", len(results) == 20, len(results))
         completed = [r for r in results if r.outcome is serve.ActionOutcome.COMPLETED]
         rejected = [r for r in results if r.dispatch_state is serve.DispatchState.NOT_SENT]
-        check("each result is completed or a clean rejection", len(completed) + len(rejected) == 20, (len(completed), len(rejected)))
-        check("runtime identities match dispatched completions", len(completed) == len(gate.identities), (len(completed), len(gate.identities)))
+        check(
+            "each result is completed or a clean rejection",
+            len(completed) + len(rejected) == 20,
+            (len(completed), len(rejected)),
+        )
+        check(
+            "runtime identities match dispatched completions",
+            len(completed) == len(gate.identities),
+            (len(completed), len(gate.identities)),
+        )
         request_ids = [int(e["request_id"]) for e in gate.identities]
         check("request ids are unique", len(request_ids) == len(set(request_ids)), request_ids)
     finally:

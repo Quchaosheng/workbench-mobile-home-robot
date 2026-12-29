@@ -442,7 +442,7 @@ class SkillRuntimeGate:
                     raise_error=False,
                 )
                 self._blocked = False
-        except Exception:  # noqa: BLE001 - keep blocked if reporting fails
+        except Exception:
             logger.warning("SkillRuntimeGate late report for request %s failed", request_id, exc_info=True)
             return
 
