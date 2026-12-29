@@ -1,0 +1,51 @@
+{
+  "issue": "rua-gate-concurrency-2026-12-29",
+  "human_owner": "Quchaosheng",
+  "objective": "Serialize SkillRuntimeGate pipe request/response exchanges and recorded state across caller threads and the timeout watcher, bound optional recording, close stderr and watchers on close(), retry CANCEL once on transport failure, and prove it with a concurrency stress test.",
+  "allowed_paths": [
+    "services/agent_runtime/workbench_agent_runtime/skill_runtime_gate.py",
+    "apps/rua-console/test_gate_concurrency.py",
+    "docs/task_packets/rua-gate-concurrency-2026-12-29.json"
+  ],
+  "read_only_paths": [
+    "interfaces/**",
+    "libs/contracts/**",
+    "robot/control/**",
+    "firmware/**",
+    "sim/**"
+  ],
+  "forbidden": [
+    "robot/control/**",
+    "firmware/**",
+    "interfaces/**",
+    "sim/**"
+  ],
+  "acceptance": [
+    "Every SUBMIT/TICK/CANCEL/REPORT pipe exchange and every recorded list mutation is serialized under one lock shared by callers and the timeout watcher",
+    "max_recorded_events bounds commands/responses/spans/identities when set, while the default None keeps prior behavior",
+    "close() closes/drains stderr, joins pending watcher threads and is available as a context manager",
+    "CANCEL is retried once on transport failure and a timeout finishing in the grace period is settled exactly once",
+    "apps/rua-console/test_gate_concurrency.py covers concurrent dispatch/events/close races, bounded recording, stderr cleanup and context management"
+  ],
+  "commands": [
+    "python3 apps/rua-console/test_gate_concurrency.py",
+    "python3 -m ruff check apps/rua-console/test_gate_concurrency.py services/agent_runtime/workbench_agent_runtime/skill_runtime_gate.py",
+    "python3 -m ruff format --check apps/rua-console/test_gate_concurrency.py services/agent_runtime/workbench_agent_runtime/skill_runtime_gate.py",
+    "python3 tools/scripts/check_task_packet.py docs/task_packets/rua-gate-concurrency-2026-12-29.json"
+  ],
+  "evidence": [
+    "apps/rua-console/test_gate_concurrency.py: gate concurrency 35 checks PASS",
+    "ruff check: All checks passed",
+    "ruff format --check: 2 files already formatted"
+  ],
+  "stop_conditions": [
+    "requires changing robot/control/, firmware/, interfaces/ or sim/",
+    "requires a real LLM, simulator, robot or hardware to claim acceptance",
+    "test dependencies cannot be installed or the bounded checks cannot run"
+  ],
+  "max_iterations": 2,
+  "risks_and_fallbacks": [
+    "The gate is validated against the deterministic scripted runtime worker process, not a real model or hardware",
+    "Default recording stays unbounded for backward compatibility; callers must pass max_recorded_events to bound memory"
+  ]
+}
